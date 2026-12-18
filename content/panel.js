@@ -2831,10 +2831,74 @@ svg{flex:none;width:18px;height:18px}
     const node = e.target && e.target.closest && e.target.closest('.macro-node');
     const pm = node && node.closest('.ProseMirror');
     if (!pm || !node.closest('.character-prompt-input')) return;
+    chunkPeekClose();
     // NovelAI 가 먼저 풀었으면(칩이 사라졌으면) 아무것도 안 함 → 두 번 풀리는 일 없음
     setTimeout(() => { if (node.isConnected && pm.contains(node)) pmUnchip(pm, node); }, 90);
   }, true);
+  /* ---------- 청크 칩 한 번 누르기 → 안에 든 내용을 말풍선으로 보여 줌 (두 번 누르면 풀기는 그대로) ---------- */
+  let cpHost = null, cpFor = null, cpTimer = 0;
+  const CP_CSS = `:host{all:initial}
+.bx{position:fixed;z-index:2147483646;max-width:min(360px,calc(100vw - 24px));min-width:180px;background:#211d24;color:#f3eee6;border:1px solid rgba(255,255,255,.14);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.45);font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;animation:pop .14s ease-out}
+@keyframes pop{from{opacity:0;transform:translateY(-3px)}}
+.hd{display:flex;align-items:center;gap:7px;padding:9px 12px 7px;font-size:13px;font-weight:700;border-bottom:1px solid rgba(255,255,255,.08)}
+.dot{width:9px;height:9px;border-radius:50%;flex:none}
+.tx{padding:9px 12px;font-size:12.5px;line-height:1.6;white-space:pre-wrap;word-break:break-word;max-height:260px;overflow:auto;user-select:text}
+.tx.none{opacity:.55}
+.ft{padding:0 12px 9px;font-size:11px;opacity:.5}
+@media (prefers-reduced-motion:reduce){.bx{animation:none}}`;
+  function chunkPeekClose() {
+    clearTimeout(cpTimer); cpTimer = 0;
+    if (!cpHost) return;
+    cpHost.remove(); cpHost = null; cpFor = null;
+    removeEventListener('pointerdown', cpOutside, true);
+    removeEventListener('keydown', cpKey, true);
+    removeEventListener('scroll', chunkPeekClose, true);
+    removeEventListener('resize', chunkPeekClose);
+  }
+  function cpOutside(e) { if (cpHost && !e.composedPath().includes(cpHost) && !e.composedPath().includes(cpFor)) chunkPeekClose(); }
+  function cpKey(e) { if (e.key === 'Escape') { e.stopPropagation(); chunkPeekClose(); } }
+  function chunkPeekShow(chip, label, exp, color) {
+    chunkPeekClose();
+    cpFor = chip;
+    cpHost = document.createElement('div');
+    cpHost.id = 'nai-folio-chunkpeek';
+    const sr = cpHost.attachShadow({ mode: 'open' });
+    const sh = new CSSStyleSheet();
+    sh.replaceSync(CP_CSS);
+    sr.adoptedStyleSheets = [sh];
+    sr.innerHTML = `<div class="bx" role="dialog" aria-label="청크 내용"><div class="hd"><span class="dot" style="background:${esc(color || '#888888')}"></span>${esc(label)}</div><div class="tx${exp ? '' : ' none'}">${exp ? esc(exp) : '(내용을 찾지 못했어요)'}</div><div class="ft">두 번 누르면 청크가 풀려요 · Esc 닫기</div></div>`;
+    document.documentElement.appendChild(cpHost);
+    const bx = sr.querySelector('.bx');
+    const r = chip.getBoundingClientRect(), w = bx.offsetWidth, h = bx.offsetHeight;
+    const x = Math.max(12, Math.min(innerWidth - w - 12, r.left));
+    const y = r.bottom + 6 + h <= innerHeight - 8 ? r.bottom + 6 : Math.max(8, r.top - 6 - h);
+    bx.style.left = x + 'px'; bx.style.top = y + 'px';
+    addEventListener('pointerdown', cpOutside, true);
+    addEventListener('keydown', cpKey, true);
+    addEventListener('scroll', chunkPeekClose, true);
+    addEventListener('resize', chunkPeekClose);
+  }
+  // 한 번 누르기는 잠깐 기다렸다가 띄움 → 바로 두 번째 누르기(풀기)가 오면 취소
+  function chunkPeekLater(chip, get) {
+    if (cpFor === chip) { chunkPeekClose(); return; } // 같은 칩 다시 누르면 닫기
+    clearTimeout(cpTimer);
+    cpTimer = setTimeout(() => { cpTimer = 0; if (chip.isConnected) { const d = get(); chunkPeekShow(chip, d.label, d.exp, d.color); } }, 260);
+  }
+  function peChipClick(e) {
+    const chip = e.target && e.target.closest && e.target.closest('.pe .chip');
+    if (!chip || e.detail > 1) return;
+    const label = chip.dataset.l || chip.textContent.trim();
+    chunkPeekLater(chip, () => { const m = macroOf(label); return { label, exp: (m && m.expansion) || '', color: m && m.color }; });
+  }
+  document.addEventListener('click', (e) => {
+    if (!isActive() || S.compactUI === false || e.detail > 1) return;
+    const node = e.target && e.target.closest && e.target.closest('.macro-node');
+    if (!node || !node.closest('.character-prompt-input .ProseMirror')) return;
+    const label = node.getAttribute('data-macro-label') || node.textContent.trim();
+    chunkPeekLater(node, () => { const m = macroOf(label); return { label, exp: chunkText(label, node.getAttribute('data-macro-expansion')), color: node.getAttribute('data-macro-color') || (m && m.color) }; });
+  }, true);
   function peUnchipDbl(e) {
+    chunkPeekClose();
     const chip = e.target && e.target.closest && e.target.closest('.pe .chip');
     if (!chip) return;
     e.preventDefault();
@@ -3077,6 +3141,7 @@ textarea:focus{border-color:rgba(245,243,194,.5)}
 .cat b{font-size:14.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cat .n{opacity:.6;font-size:13px;font-weight:600}
 .cks{display:flex;flex-wrap:wrap;gap:7px;padding:4px 2px 8px 16px}
+.cat,.cks{flex-shrink:0}
 .cks .none{opacity:.5;font-size:12.5px}
 .ck-wrap{display:inline-flex;align-items:stretch;border-radius:7px;overflow:hidden;background:color-mix(in srgb,var(--c) 22%,rgba(255,255,255,.04));border:1px solid color-mix(in srgb,var(--c) 60%,rgba(255,255,255,.15));transition:background .14s ease,transform .12s ease,border-color .14s ease}
 .ck-wrap:hover{background:color-mix(in srgb,var(--c) 34%,rgba(255,255,255,.08));border-color:color-mix(in srgb,var(--c) 80%,rgba(255,255,255,.25))}
@@ -3100,7 +3165,7 @@ textarea:focus{border-color:rgba(245,243,194,.5)}
 .ck{all:unset;cursor:pointer;height:32px;padding:0 12px;border-radius:7px;display:inline-flex;align-items:center;font-size:14px;font-weight:600;white-space:nowrap;background:color-mix(in srgb,var(--c) 22%,rgba(255,255,255,.04));border:1px solid color-mix(in srgb,var(--c) 60%,rgba(255,255,255,.15));transition:background .14s ease,transform .12s ease}
 .ck:hover{background:color-mix(in srgb,var(--c) 36%,rgba(255,255,255,.08))}
 .ck:active{transform:scale(.96)}
-.pick{display:flex;flex-direction:column;gap:6px;max-height:300px;overflow-y:auto;padding:8px;border-radius:10px;background:rgba(0,0,0,.2);border:1px solid rgba(255,255,255,.08);animation:nf-slide-dn .16s cubic-bezier(.22,1,.36,1)}
+.pick{display:flex;flex-direction:column;gap:6px;max-height:300px;overflow-y:auto;scrollbar-gutter:stable;padding:8px;border-radius:10px;background:rgba(0,0,0,.2);border:1px solid rgba(255,255,255,.08);animation:nf-slide-dn .16s cubic-bezier(.22,1,.36,1)}
 .pick .cat{height:36px}
 .pick .ck{height:28px;font-size:13px;padding:0 10px}
 .mini.on{background:rgba(245,243,194,.16)}
@@ -3111,6 +3176,14 @@ textarea:focus{border-color:rgba(245,243,194,.5)}
 .ac button{all:unset;cursor:pointer;display:flex;gap:8px;align-items:baseline;padding:6px 8px;border-radius:7px;font-size:13.5px}
 .ac button.on,.ac button:hover{background:rgba(255,255,255,.09)}
 .ac small{opacity:.55;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ac .acd{width:8px;height:8px;border-radius:50%;flex:none;align-self:center;background:var(--c)}
+.ac.ck-ac{right:auto;width:min(420px,calc(100vw - 16px));max-height:300px;overflow-y:auto;gap:2px;padding:6px;background:rgb(44,39,42);border-color:rgba(255,255,255,.12);scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
+.ac.ck-ac button{display:flex;flex-direction:column;align-items:stretch;gap:3px;padding:8px 12px 8px 14px;border-radius:7px;box-sizing:border-box;border-left:3px solid transparent;min-width:0}
+.ac.ck-ac button.on,.ac.ck-ac button:hover{background:color-mix(in srgb,var(--c) 16%,rgba(255,255,255,.04));border-left-color:var(--c)}
+.ac.ck-ac .r1{display:flex;align-items:center;gap:9px;min-width:0}
+.ac.ck-ac b{font-weight:500;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.ac.ck-ac em{font-style:normal;font-size:12px;font-weight:700;opacity:.45;white-space:nowrap;flex:none}
+.ac.ck-ac small{display:block;padding-left:17px;font-size:12px;opacity:.55;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px;border-radius:8px;font-size:13px;background:rgba(255,255,255,.07);display:inline-flex;align-items:center}
 .mini{all:unset;box-sizing:border-box;cursor:pointer;height:28px;padding:0 10px;border-radius:7px;font-size:12.5px;font-weight:600;background:rgba(255,255,255,.07);white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:4px;transition:background .14s ease,transform .12s ease}
 .mini:hover{background:rgba(255,255,255,.14)}
@@ -3147,6 +3220,8 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     el.addEventListener('keydown', cmKey);
     el.addEventListener('paste', cmPaste);
     el.addEventListener('dblclick', peUnchipDbl);
+    el.addEventListener('click', peChipClick);
+    peUndoBind(el);
     el.addEventListener('focusin', (e) => {
       if (e.target.classList && e.target.classList.contains('pe')) {
         CM.lastF = e.target.dataset.f;
@@ -3423,7 +3498,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
   }
   // ----- 칩 편집칸 (NovelAI 청크처럼 색 칩으로 보임) -----
   function macroOf(label) { const m = CK.byLabel.get(label); if (m) return m; const h = cmLib().chips[label]; if (!h) return null; const d = document.createElement('div'); d.innerHTML = h; const s = d.firstElementChild; return s ? { id: s.getAttribute('data-macro-id') || '', label, expansion: s.getAttribute('data-macro-expansion') || '', color: s.getAttribute('data-macro-color') || '#888888' } : null; }
-  const peChip = (label) => { const m = macroOf(label); return `<span class="chip" contenteditable="false" data-l="${esc(label)}" style="--c:${esc((m && m.color) || '#888888')}" title="${esc(m ? m.expansion.slice(0, 300) : '')}">${esc(label)}</span>`; };
+  const peChip = (label) => { const m = macroOf(label); return `<span class="chip" contenteditable="false" data-l="${esc(label)}" style="--c:${esc((m && m.color) || '#888888')}" title="눌러서 내용 보기 · 두 번 눌러 풀기">${esc(label)}</span>`; };
   function peHtml(src) {
     const s = String(src || '');
     const html = s.split(/(⟦[^⟦⟧]+⟧)/).map((seg) => {
@@ -3552,6 +3627,85 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       const sel = peSel(pe);
       if (sel) { sel.removeAllRanges(); sel.addRange(r); }
     } catch (e) { /* noop */ }
+  }
+  /* ---------- 편집칸(.pe) 되돌리기 · 다시 하기 ----------
+   * 칩 넣기 · 강조 · 청크 풀기처럼 코드로 내용을 바꾸면 브라우저 기본 Ctrl+Z 기록이 끊김
+   * → 칸마다 내용(src)과 커서 위치를 직접 기록해 Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z / 우클릭 메뉴 실행 취소를 처리 */
+  const PE_UNDO = new WeakMap();
+  const PE_UNDO_MAX = 200;
+  function peUndoState(pe) {
+    let st = PE_UNDO.get(pe);
+    if (!st) {
+      const [a, b, map] = peGetOffsets(pe);
+      st = { stack: [{ src: map.src, a, b }], idx: 0, t: 0, busy: false, timer: 0 };
+      PE_UNDO.set(pe, st);
+    }
+    return st;
+  }
+  function peUndoRecord(pe, force) {
+    const st = peUndoState(pe);
+    if (st.busy) return;
+    const [a, b, map] = peGetOffsets(pe);
+    const cur = st.stack[st.idx];
+    if (cur && cur.src === map.src) { cur.a = a; cur.b = b; return; }
+    const now = Date.now();
+    // 글자를 이어서 치는 중(0.7초 안, 한 칸 차이)이면 한 덩어리로 묶음
+    const typing = !force && st.idx > 0 && st.idx === st.stack.length - 1 && now - st.t < 700 && Math.abs(map.src.length - cur.src.length) <= 2 && !/[\s,]$/.test(map.src.slice(0, a));
+    st.stack.length = st.idx + 1;
+    if (typing) st.stack[st.idx] = { src: map.src, a, b };
+    else { st.stack.push({ src: map.src, a, b }); st.idx++; }
+    if (st.stack.length > PE_UNDO_MAX) { st.stack.shift(); st.idx--; }
+    st.t = now;
+  }
+  function peUndoGo(pe, dir) {
+    const st = peUndoState(pe);
+    clearTimeout(st.timer);
+    peUndoRecord(pe, true); // 아직 기록 안 된 마지막 변경부터 저장
+    const ni = st.idx + dir;
+    if (ni < 0 || ni >= st.stack.length) return false;
+    st.idx = ni;
+    const snap = st.stack[ni];
+    st.busy = true;
+    pe.innerHTML = peHtml(snap.src);
+    pe.focus({ preventScroll: true });
+    peSetOffsets(pe, snap.a, snap.b);
+    pe.dispatchEvent(new Event('input', { bubbles: true }));
+    setTimeout(() => { st.busy = false; st.t = 0; }, 0);
+    return true;
+  }
+  function peUndoBind(root) {
+    const peOf = (e) => { const t = e.target; const n = t && (t.nodeType === 1 ? t : t.parentElement); return n && n.closest ? n.closest('.pe') : null; };
+    root.addEventListener('focusin', (e) => { const pe = peOf(e); if (pe) peUndoState(pe); });
+    root.addEventListener('keydown', (e) => {
+      const pe = peOf(e);
+      if (!pe || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const k = e.key.toLowerCase();
+      const undo = (k === 'z' || e.code === 'KeyZ') && !e.shiftKey;
+      const redo = ((k === 'z' || e.code === 'KeyZ') && e.shiftKey) || ((k === 'y' || e.code === 'KeyY') && !e.shiftKey);
+      if (!undo && !redo) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      peUndoGo(pe, undo ? -1 : 1);
+    }, true);
+    root.addEventListener('beforeinput', (e) => {
+      if (e.inputType !== 'historyUndo' && e.inputType !== 'historyRedo') return;
+      const pe = peOf(e);
+      if (!pe) return;
+      e.preventDefault();
+      peUndoGo(pe, e.inputType === 'historyUndo' ? -1 : 1);
+    }, true);
+    // 직접 입력 · 붙여넣기 · 칩 넣기 · 강조 등 모든 내용 변화를 기록 (되돌리기 중 바뀐 건 빼고)
+    new MutationObserver((muts) => {
+      const pes = new Set();
+      for (const m of muts) { const n = m.target.nodeType === 1 ? m.target : m.target.parentElement; const pe = n && n.closest && n.closest('.pe'); if (pe) pes.add(pe); }
+      pes.forEach((pe) => {
+        const st = PE_UNDO.get(pe);
+        if (!st || st.busy) return;
+        clearTimeout(st.timer);
+        st.timer = setTimeout(() => peUndoRecord(pe), 0);
+      });
+    }).observe(root, { subtree: true, childList: true, characterData: true });
   }
   function peBalancedWrap(seg, openCh, closeCh) {
     if (seg.length < 2 || seg[0] !== openCh || seg[seg.length - 1] !== closeCh) return false;
@@ -3868,10 +4022,39 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
   const CAC = { pe: null, node: null, start: 0, end: 0, items: [], sel: 0 };
   function cmAc(pe) {
     const sel = peSel(pe), tg = TG();
-    if (!tg || !sel || !sel.rangeCount) { cmAcClose(); return; }
+    if (!sel || !sel.rangeCount) { cmAcClose(); return; }
     const r = sel.getRangeAt(0), node = r.startContainer;
     if (node.nodeType !== 3 || !pe.contains(node)) { cmAcClose(); return; }
     const v = node.data.slice(0, r.startOffset);
+    // @ + 이름 → 청크 목록 (NovelAI 프롬프트 칸과 같은 동작). 치환어 기호를 @ 로 바꿔 둔 경우엔 치환어가 먼저
+    const cm = tg !== '@' && v.match(/(?:^|[\s,(\[{\u200b])@([^\s,@⟦⟧]*)$/u);
+    if (cm) {
+      if (!CK.byLabel.size) ckAsk();
+      const p = cm[1].toLowerCase();
+      // NovelAI 목록처럼 분류 순서대로 (분류 이름은 오른쪽에)
+      const seen = new Set(), all = [];
+      let tree = [];
+      try { tree = CK.list ? ckTree() : []; } catch (e) { tree = []; }
+      tree.forEach((c) => c.items.forEach((m) => { if (m && m.label && !seen.has(m.label)) { seen.add(m.label); all.push({ m, cat: c.label || '' }); } }));
+      CK.byLabel.forEach((m) => { if (m && m.label && !seen.has(m.label)) { seen.add(m.label); all.push({ m, cat: '' }); } });
+      const hit = (x) => !p || x.m.label.toLowerCase().includes(p);
+      const list = all.filter(hit);
+      if (p) list.sort((a, b) => (a.m.label.toLowerCase().startsWith(p) ? 0 : 1) - (b.m.label.toLowerCase().startsWith(p) ? 0 : 1));
+      const rows = list.slice(0, 60);
+      const items = rows.map((x) => x.m.label);
+      if (!items.length) { cmAcClose(); return; }
+      const len = cm[1].length + 1;
+      Object.assign(CAC, { pe, node, start: r.startOffset - len, end: r.startOffset, items, sel: 0, mode: 'chunk' });
+      let box = pe.parentElement.querySelector('.ac');
+      if (!box) { box = document.createElement('div'); box.className = 'ac'; pe.parentElement.appendChild(box); }
+      box.classList.add('ck-ac');
+      box.innerHTML = rows.map((x, i) => { const m = x.m; return `<button data-ac="${esc(m.label)}" class="${i === 0 ? 'on' : ''}" style="--c:${esc(m.color || '#888888')}"><span class="r1"><i class="acd"></i><b>${esc(m.label)}</b><em>${esc(x.cat)}</em></span><small>${esc(String(m.expansion || '').replace(/\s+/g, ' ').slice(0, 120))}</small></button>`; }).join('');
+      acPlace(box, pe, r);
+      return;
+    }
+    CAC.mode = '';
+    pe.parentElement.querySelectorAll('.ac.ck-ac').forEach((x) => x.remove());
+    if (!tg) { cmAcClose(); return; }
     const m = v.match(new RegExp(tg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([\\p{L}\\p{N}_\\-.]*)$', 'u'));
     if (!m) { cmAcClose(); return; }
     const p = m[1].toLowerCase();
@@ -3884,15 +4067,41 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     else { box.style.bottom = 'auto'; box.style.top = (pe.offsetTop + pe.offsetHeight + 4) + 'px'; }
     box.innerHTML = items.map((n, i) => `<button data-ac="${esc(n)}" class="${i === 0 ? 'on' : ''}"><b>${esc(tg + n)}</b><small>${esc(String(snippets[n]).slice(0, 60))}</small></button>`).join('');
   }
+  // 목록을 커서 줄 바로 아래에 붙이고, 아래 공간이 모자라면 커서 줄 위로 띄움
+  function acPlace(box, pe, range) {
+    // 탭 · 칸 밖으로 나와도 되게 화면 기준(fixed)으로 띄움. 커서 줄 바로 아래, 화면 아래가 모자라면 위로
+    let cr = null;
+    try { const rr = range.cloneRange(); rr.collapse(true); cr = rr.getClientRects()[0] || rr.getBoundingClientRect(); } catch (e) { /* 커서 위치 모름 */ }
+    if (!cr || (!cr.width && !cr.height && !cr.top)) cr = pe.getBoundingClientRect();
+    Object.assign(box.style, { position: 'fixed', right: 'auto', bottom: 'auto', top: '0px', left: '0px', zIndex: '2147483646' });
+    const h = box.offsetHeight, w = box.offsetWidth;
+    const below = innerHeight - cr.bottom - 8, above = cr.top - 8;
+    let y = below < h && above > below ? cr.top - 4 - h : cr.bottom + 4;
+    y = Math.max(8, Math.min(innerHeight - h - 8, y));
+    const x = Math.max(8, Math.min(innerWidth - w - 8, cr.left - 10));
+    box.style.left = x + 'px'; box.style.top = y + 'px';
+    // 위쪽 요소에 transform 이 있으면 fixed 기준이 달라짐 → 실제 위치를 재서 차이만큼 보정
+    const got = box.getBoundingClientRect();
+    if (Math.abs(got.left - x) > 1 || Math.abs(got.top - y) > 1) { box.style.left = (2 * x - got.left) + 'px'; box.style.top = (2 * y - got.top) + 'px'; }
+  }
   function cmAcClose() {
     if (CM.el) CM.el.querySelectorAll('.ac').forEach((x) => x.remove());
     if (typeof BPS !== 'undefined') Object.values(BPS).forEach((st) => { if (st.el) st.el.querySelectorAll('.ac').forEach((x) => x.remove()); });
     CAC.pe = null;
   }
   function cmAcPick(name) {
-    const { pe, node, start, end } = CAC;
+    const { pe, node, start, end, mode } = CAC;
     if (!pe || !node || !node.isConnected) { cmAcClose(); return; }
     cmAcClose();
+    if (mode === 'chunk') {
+      // '@이름' 을 지우고 그 자리에 청크 칩
+      pe.focus({ preventScroll: true });
+      const sel = peSel(pe), r = document.createRange();
+      r.setStart(node, Math.min(start, node.length)); r.setEnd(node, Math.min(end, node.length));
+      if (sel) { sel.removeAllRanges(); sel.addRange(r); }
+      peInsert(pe, peChip(name), false);
+      return;
+    }
     pe.focus({ preventScroll: true });
     const sel = peSel(pe), r = document.createRange();
     r.setStart(node, Math.min(start, node.length)); r.setEnd(node, Math.min(end, node.length));
@@ -3913,7 +4122,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
         CAC.sel = (CAC.sel + (e.key === 'ArrowDown' ? 1 : -1) + CAC.items.length) % CAC.items.length;
-        box.querySelectorAll('button').forEach((x, i) => x.classList.toggle('on', i === CAC.sel));
+        box.querySelectorAll('button').forEach((x, i) => { x.classList.toggle('on', i === CAC.sel); if (i === CAC.sel) x.scrollIntoView({ block: 'nearest' }); });
         return;
       }
       if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); cmAcPick(CAC.items[CAC.sel]); return; }
@@ -4109,6 +4318,14 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
 .ac button{all:unset;cursor:pointer;display:flex;gap:8px;align-items:baseline;padding:6px 8px;border-radius:7px;font-size:13.5px}
 .ac button.on,.ac button:hover{background:rgba(255,255,255,.09)}
 .ac small{opacity:.55;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ac .acd{width:8px;height:8px;border-radius:50%;flex:none;align-self:center;background:var(--c)}
+.ac.ck-ac{right:auto;width:min(420px,calc(100vw - 16px));max-height:300px;overflow-y:auto;gap:2px;padding:6px;background:rgb(44,39,42);border-color:rgba(255,255,255,.12);scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
+.ac.ck-ac button{display:flex;flex-direction:column;align-items:stretch;gap:3px;padding:8px 12px 8px 14px;border-radius:7px;box-sizing:border-box;border-left:3px solid transparent;min-width:0}
+.ac.ck-ac button.on,.ac.ck-ac button:hover{background:color-mix(in srgb,var(--c) 16%,rgba(255,255,255,.04));border-left-color:var(--c)}
+.ac.ck-ac .r1{display:flex;align-items:center;gap:9px;min-width:0}
+.ac.ck-ac b{font-weight:500;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.ac.ck-ac em{font-style:normal;font-size:12px;font-weight:700;opacity:.45;white-space:nowrap;flex:none}
+.ac.ck-ac small{display:block;padding-left:17px;font-size:12px;opacity:.55;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 `;
   const bpIsTwo = (k) => !ucDetached() && (k === 'uc' ? LAY.ucTwo === true : LAY.bpTwo !== false);
   const bpBoxOf = (k) => { const s = visSide(); return s && s.querySelector(BP_CFGS[k].boxSel); };
@@ -4292,6 +4509,8 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     });
     el.addEventListener('paste', cmPaste);
     el.addEventListener('dblclick', peUnchipDbl);
+    el.addEventListener('click', peChipClick);
+    peUndoBind(el);
     el.addEventListener('mousedown', (e) => { if (e.target.closest('.ac button')) e.preventDefault(); });
     el.addEventListener('click', (e) => {
       const acB = e.target.closest('[data-ac]');
@@ -5905,10 +6124,13 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
   /* ---------- 새 기능 알림: 버전이 바뀐 뒤 처음 열면 한 번 토스트 ----------
    * 저장: chrome.storage.local 'seenVersion'. 다음 업데이트 때는 WHATS_NEW 의 버전 · 내용만 바꾸면 됨 */
   const WHATS_NEW = {
-    ver: '1.10.13',
+    ver: '1.10.14',
+    sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
-    msg: '새 기능이 나왔어요 ✦ NAI Folio 1.10.13\n· 이제 기록에서 고른 예전 그림도 그대로 저장돼요 (Alt+S 포함)\n· 캐릭터 탭에서 청크를 두 번 누르면 풀려서 글자로 들어가요\n· 왼쪽 줄 스크롤 줄이기는 이제 기본 꺼짐 · 켜면 처음에 안내가 나와요\n· Undesired Content 를 따로 떼어 두면(Detach) 베이스 · 네거티브 모두 1칸으로, 네거티브는 바로 아래에 보여요 (다시 붙이기는 네거티브 옵션 줄에)',
+    msg: '새 기능이 나왔어요 ✦ NAI Folio 1.10.14\n· 청크를 한 번 누르면 안에 든 내용을 볼 수 있어요\n· 캐릭터 편집칸에서 @ 를 치면 청크 목록이 떠요\n· 편집칸에서 Ctrl+Z 되돌리기 · Ctrl+Y(Ctrl+Shift+Z) 다시 하기가 돼요 (칩 넣기 · 강조 · 청크 풀기도 되돌려져요)\n· 이제 기록에서 고른 예전 그림도 그대로 저장돼요 (Alt+S 포함)\n· 캐릭터 탭에서 청크를 두 번 누르면 풀려서 글자로 들어가요\n· 왼쪽 줄 스크롤 줄이기는 이제 기본 꺼짐 · 켜면 처음에 안내가 나와요\n· Undesired Content 를 따로 떼어 두면(Detach) 베이스 · 네거티브 모두 1칸으로, 네거티브는 바로 아래에 보여요 (다시 붙이기는 네거티브 옵션 줄에)',
   };
+  let prevSeen = '';
+  const verLt = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; };
   async function whatsNew() {
     if (!isActive() || !location.pathname.startsWith('/image')) return;
     let ver = '';
@@ -5916,11 +6138,13 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
     try {
       const d = await sget('seenVersion');
       if (d && d.seenVersion === ver) return;
+      prevSeen = (d && d.seenVersion) || '';
       await sset({ seenVersion: ver });
     } catch (e) { return; }
     if (ver !== WHATS_NEW.ver) return;
-    if (WHATS_NEW.sorry) toast(WHATS_NEW.sorry, 'info', 9000);
-    setTimeout(() => toast(WHATS_NEW.msg, 'info', 12000), WHATS_NEW.sorry ? 900 : 0);
+    const sorry = WHATS_NEW.sorry && (!prevSeen || verLt(prevSeen, WHATS_NEW.sorryUntil));
+    if (sorry) toast(WHATS_NEW.sorry, 'info', 9000);
+    setTimeout(() => toast(WHATS_NEW.msg, 'info', 12000), sorry ? 900 : 0);
   }
 
   /* ---------- 왼쪽 줄 스크롤 줄이기 첫 안내 (켤 때 한 번만) ----------
