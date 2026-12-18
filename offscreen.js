@@ -4,7 +4,7 @@ import { getRoot, getDir, writeFile, writeText, writeSidecars, computeTarget, co
 // (NovelAI 페이지의 패널도 폴더를 직접 못 만지므로, 사진 목록 · 썸네일도 여기서 만들어 보내 줌)
 chrome.runtime.onMessage.addListener((msg, _sender, send) => {
   if (!msg || msg.target !== 'offscreen') return false;
-  const fn = { write, backup, lib }[msg.type];
+  const fn = { write, backup, lib, charlib }[msg.type];
   if (!fn) return false;
   fn(msg).then(send, (e) => send({ ok: false, reason: 'error', error: String((e && e.message) || e) }));
   return true;
@@ -29,6 +29,31 @@ async function backup(msg) {
   await writeText(dir, '치환어.json', JSON.stringify({ app: 'nai-studio', kind: 'snippets', at: data.at, snippets: sn }, null, 2), 'application/json');
   await writeText(dir, '치환어.txt', names.map((n) => `[${n}]\n${sn[n]}\n`).join('\n'));
   return { ok: true };
+}
+
+// 캐릭터 목록 파일: _백업/캐릭터_목록.json
+async function charlib(msg) {
+  const root = await grantedRoot();
+  if (!root) return { ok: false, reason: 'perm' };
+  if (msg.op === 'read') {
+    try {
+      const dir = await getDir(root, '_백업', false);
+      const fh = await dir.getFileHandle('캐릭터_목록.json');
+      const j = JSON.parse(await (await fh.getFile()).text());
+      return { ok: true, file: j && j.kind === 'characters' ? j : null };
+    } catch (e) {
+      if (e && (e.name === 'NotFoundError' || e.name === 'TypeMismatchError')) return { ok: true, file: null };
+      if (e instanceof SyntaxError) return { ok: true, file: null, broken: true };
+      throw e;
+    }
+  }
+  if (msg.op === 'write') {
+    const dir = await getDir(root, '_백업', true);
+    const data = { app: 'nai-folio', kind: 'characters', v: 1, savedAt: msg.at || Date.now(), charLib: msg.data };
+    await writeText(dir, '캐릭터_목록.json', JSON.stringify(data, null, 2), 'application/json');
+    return { ok: true };
+  }
+  return { ok: false, reason: 'op' };
 }
 
 async function write(msg) {

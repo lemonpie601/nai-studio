@@ -3,6 +3,59 @@ import * as X from './shared.js';
 const { icon, esc, fmtBytes, fmtTime } = X;
 const TRASH = '_휴지통';
 const CONV_DIR = '_변환';
+
+// 자체 팝업 (브라우저 기본 confirm 대신) — panel.js 와 같은 모양
+const DLG_CSS = `:host{all:initial}
+.ov{position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;background:rgba(10,8,12,.5);font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;animation:fd .12s ease-out}
+@keyframes fd{from{opacity:0}}
+.bx{width:min(380px,calc(100vw - 32px));background:#211d24;color:#f3eee6;border:1px solid rgba(255,255,255,.14);border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.5);padding:18px 18px 14px;animation:pp .16s cubic-bezier(.2,.8,.2,1)}
+@keyframes pp{from{opacity:0;transform:translateY(6px) scale(.98)}}
+.ms{font-size:14px;line-height:1.6;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere}
+input{all:unset;box-sizing:border-box;display:block;width:100%;margin-top:12px;padding:9px 11px;border-radius:9px;background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.14);font-size:14px;color:#f3eee6;transition:border-color .14s}
+input:focus{border-color:rgba(245,243,194,.55)}
+.ft{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+button{all:unset;cursor:pointer;padding:7px 16px;border-radius:9px;font-size:13.5px;font-weight:700}
+.no{background:rgba(255,255,255,.08)}.no:hover{background:rgba(255,255,255,.13)}
+.ok{background:#e9c46a;color:#211d24}.ok:hover{filter:brightness(1.07)}
+.ok.danger{background:#e76f6f;color:#fff}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.ov,.bx{animation:none}}`;
+function uiDialog(kind, message, def, opt) {
+  return new Promise((resolve) => {
+    const host = document.createElement('div');
+    host.id = 'nf-dialog';
+    const sr = host.attachShadow({ mode: 'open' });
+    const sh = new CSSStyleSheet();
+    sh.replaceSync(DLG_CSS);
+    sr.adoptedStyleSheets = [sh];
+    const danger = kind === 'confirm' && /지울까요|삭제|덮어쓸까요|비울까요/.test(message);
+    sr.innerHTML = `<div class="ov"><div class="bx" role="dialog" aria-modal="true"><div class="ms">${esc(message)}</div>${kind === 'prompt' ? `<input type="text" spellcheck="false" value="${esc(def == null ? '' : def)}">` : ''}<div class="ft"><button type="button" class="no">취소</button><button type="button" class="ok${danger ? ' danger' : ''}">${esc((opt && opt.ok) || (danger ? (/덮어쓸까요/.test(message) ? '덮어쓰기' : '지우기') : '확인'))}</button></div></div></div>`;
+    const prevFocus = document.activeElement;
+    document.documentElement.appendChild(host);
+    const inp = sr.querySelector('input');
+    const done = (v) => {
+      if (!host.isConnected) return;
+      host.remove();
+      try { if (prevFocus && prevFocus.focus) prevFocus.focus({ preventScroll: true }); } catch (e) { /* noop */ }
+      resolve(v);
+    };
+    const ok = () => done(kind === 'prompt' ? inp.value : true);
+    const no = () => done(kind === 'prompt' ? null : false);
+    sr.querySelector('.ok').addEventListener('click', ok);
+    sr.querySelector('.no').addEventListener('click', no);
+    sr.querySelector('.ov').addEventListener('mousedown', (e) => { if (e.target === e.currentTarget) no(); });
+    ['keydown', 'keyup', 'keypress'].forEach((t) => host.addEventListener(t, (e) => {
+      e.stopPropagation();
+      if (t !== 'keydown' || e.isComposing) return;
+      if (e.key === 'Escape') { e.preventDefault(); no(); }
+      else if (e.key === 'Enter') { e.preventDefault(); ok(); }
+    }));
+    setTimeout(() => { if (inp) { inp.focus(); inp.select(); } else sr.querySelector('.ok').focus(); }, 30);
+  });
+}
+const uiPrompt = (message, def) => uiDialog('prompt', message, def);
+const uiConfirm = (message) => uiDialog('confirm', message);
+
 const $ = (s, el = document) => el.querySelector(s);
 
 /* ------------------------------------------------------------------ *
@@ -213,7 +266,7 @@ async function regrant() {
   render();
 }
 async function disconnectFolder() {
-  if (!confirm('폴더 연결을 끊을까요? 폴더 안 파일은 그대로 남아요.')) return;
+  if (!await uiConfirm('폴더 연결을 끊을까요? 폴더 안 파일은 그대로 남아요.')) return;
   await X.idbDel('kv', 'root');
   await chrome.storage.local.set({ folderName: '', folderPerm: 'none' });
   F.root = null;
@@ -720,7 +773,7 @@ async function restoreRecs(recs) {
   toast(`${ok}장을 원래 폴더로 복원했어요${fail ? ` · ${fail}장 실패` : ''}`, fail ? 'err' : 'ok');
 }
 async function purgeRecs(recs) {
-  if (!confirm(`${recs.length}장을 영구 삭제할까요? 되돌릴 수 없어요.`)) return;
+  if (!await uiConfirm(`${recs.length}장을 영구 삭제할까요? 되돌릴 수 없어요.`)) return;
   const { ok, fail } = await batch(recs, '영구 삭제하는 중', async (r) => {
     await r.dir.removeEntry(r.name);
     if (r.side) for (const s of Object.values(r.side)) await r.dir.removeEntry(s.name).catch(() => {});
@@ -1526,7 +1579,7 @@ function renderSnEditor() {
     const name = X.cleanSnipName(SN.name);
     if (!name || !SN.text.trim()) { toast('이름과 내용을 둘 다 적어 주세요', 'info'); return; }
     const cur = (await chrome.storage.local.get('snippets')).snippets || {};
-    if (name !== SN.sel && cur[name] != null && !confirm(`${TG()}${name} 이(가) 이미 있어요. 덮어쓸까요?`)) return;
+    if (name !== SN.sel && cur[name] != null && !await uiConfirm(`${TG()}${name} 이(가) 이미 있어요. 덮어쓸까요?`)) return;
     if (SN.sel != null && SN.sel !== name) delete cur[SN.sel];
     cur[name] = SN.text.trim();
     snippets = cur;
@@ -1540,7 +1593,7 @@ function renderSnEditor() {
   });
   const del = $('#sndel');
   if (del) del.addEventListener('click', async () => {
-    if (!confirm(`${TG()}${SN.sel} 을(를) 지울까요?`)) return;
+    if (!await uiConfirm(`${TG()}${SN.sel} 을(를) 지울까요?`)) return;
     const cur = (await chrome.storage.local.get('snippets')).snippets || {};
     delete cur[SN.sel];
     snippets = cur;
@@ -1569,7 +1622,7 @@ function viewHistory() {
   renderTop(hist.length ? `<button class="btn sm danger" id="hclear">${icon('trash')} 즐겨찾기 빼고 비우기</button>` : '');
   const hc = $('#hclear');
   if (hc) hc.addEventListener('click', async () => {
-    if (!confirm('즐겨찾기를 제외한 기록을 모두 지울까요?')) return;
+    if (!await uiConfirm('즐겨찾기를 제외한 기록을 모두 지울까요?')) return;
     hist = hist.filter((h) => h.fav);
     await histOp({ op: 'clearKeepFav' });
     viewHistory();
@@ -1701,7 +1754,7 @@ function viewDict() {
     toast(`${pairs.length}개를 사전에 넣었어요`, 'ok');
   });
   $('#dcache', w).addEventListener('click', async () => {
-    if (!confirm('번역 기억을 비울까요? 사전은 그대로 남아요.')) return;
+    if (!await uiConfirm('번역 기억을 비울까요? 사전은 그대로 남아요.')) return;
     await chrome.storage.local.set({ trCache: {} });
     trCacheN = 0;
     viewDict();
@@ -1956,7 +2009,7 @@ function viewSettings() {
       if (a === 'sideAll') {
         const todo = recs.filter((r) => !r.side);
         if (!todo.length) { toast('모든 사진에 이미 정보 파일이 있어요', 'ok'); return; }
-        if (!confirm(`정보 파일이 없는 사진 ${todo.length}장에 .txt / .json 을 만들까요?`)) return;
+        if (!await uiConfirm(`정보 파일이 없는 사진 ${todo.length}장에 .txt / .json 을 만들까요?`)) return;
         await makeSidecarsBulk(todo);
         if (view !== 'settings') go('settings');
       } else {
@@ -1978,7 +2031,7 @@ function viewSettings() {
       downloadBlob(new Blob([data], { type: 'application/json' }), `nai-studio-backup_${X.stamp()}.json`);
     } else if (a === 'import') imp.click();
     else if (a === 'wipe') {
-      if (!confirm('기록 · 사전 · 번역 기억 · 설정을 모두 지울까요? (폴더 연결과 폴더 안 파일은 그대로예요)')) return;
+      if (!await uiConfirm('기록 · 사전 · 번역 기억 · 설정을 모두 지울까요? (폴더 연결과 폴더 안 파일은 그대로예요)')) return;
       await histOp({ op: 'clear' });
       await chrome.storage.local.set({ dict: {}, trCache: {}, savedHashes: [], settings: Object.assign({}, X.DEFAULTS) });
       S = await X.getSettings();

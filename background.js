@@ -70,6 +70,62 @@ function scheduleBackup() {
     await toOffscreen({ type: 'backup', history, dict, snippets });
   }, 3000);
 }
+/* 캐릭터 목록(charLib)을 연결한 폴더의 _백업/캐릭터_목록.json 에도 저장 (브라우저 저장은 그대로)
+ * · 브라우저에서 바뀌면 잠깐 모았다가 파일에 씀
+ * · NovelAI 페이지를 열 때 · 폴더를 새로 연결했을 때 파일을 읽어서, 파일이 더 최근이면 그걸로 바꿈 (다른 컴퓨터 · 브라우저와 맞추기) */
+let charTimer = null, charImporting = '';
+function scheduleCharWrite() {
+  clearTimeout(charTimer);
+  charTimer = setTimeout(async () => {
+    const { charLib, charLibAt, folderName } = await chrome.storage.local.get(['charLib', 'charLibAt', 'folderName']);
+    if (!folderName || !charLib) return;
+    await toOffscreen({ type: 'charlib', op: 'write', data: charLib, at: charLibAt || Date.now() });
+  }, 1500);
+}
+function mergeCharLib(local, file) {
+  const out = Object.assign({}, file);
+  const byId = (arr) => new Map((arr || []).filter((x) => x && x.id).map((x) => [x.id, x]));
+  const fo = byId(file.folders);
+  (local.folders || []).forEach((x) => { if (x && x.id && !fo.has(x.id)) fo.set(x.id, x); });
+  out.folders = [...fo.values()];
+  const ch = byId(file.chars);
+  (local.chars || []).forEach((x) => { if (!x || !x.id) return; const y = ch.get(x.id); if (!y || (+x.t || 0) > (+y.t || 0)) ch.set(x.id, x); });
+  out.chars = [...ch.values()];
+  return out;
+}
+let charSyncing = null;
+function syncCharFromFile() {
+  if (charSyncing) return charSyncing;
+  charSyncing = (async () => {
+    const { charLib, charLibAt, folderName } = await chrome.storage.local.get(['charLib', 'charLibAt', 'folderName']);
+    if (!folderName) return { ok: false, reason: 'nofolder' };
+    const r = await toOffscreen({ type: 'charlib', op: 'read' });
+    if (!r || !r.ok) return r || { ok: false };
+    const f = r.file;
+    if (!f || !f.charLib) { if (charLib) scheduleCharWrite(); return { ok: true, action: 'wrote' }; } // 파일이 없으면 지금 것으로 만듦
+    const fileAt = +f.savedAt || 0, localAt = +charLibAt || 0;
+    if (fileAt > localAt && JSON.stringify(f.charLib) !== JSON.stringify(charLib || null)) {
+      // 이 브라우저에서 한 번도 파일과 맞춘 적 없고 캐릭터가 이미 있으면 → 덮어쓰지 않고 합침 (같은 캐릭터는 더 최근 것)
+      const next = !localAt && charLib && (charLib.chars || []).length ? mergeCharLib(charLib, f.charLib) : f.charLib;
+      const at = Math.max(fileAt, Date.now() * (next === f.charLib ? 0 : 1));
+      charImporting = JSON.stringify(next);
+      await chrome.storage.local.set({ charLib: next, charLibAt: at });
+      if (next !== f.charLib) scheduleCharWrite();
+      return { ok: true, action: next === f.charLib ? 'imported' : 'merged' };
+    }
+    if (localAt > fileAt) scheduleCharWrite();
+    return { ok: true, action: 'same' };
+  })().finally(() => { charSyncing = null; });
+  return charSyncing;
+}
+chrome.storage.onChanged.addListener((ch) => {
+  if (ch.charLib) {
+    const nv = JSON.stringify(ch.charLib.newValue || null);
+    if (charImporting && nv === charImporting) charImporting = ''; // 파일에서 불러온 것 → 다시 쓰지 않음
+    else { chrome.storage.local.set({ charLibAt: Date.now() }); scheduleCharWrite(); }
+  }
+  if (ch.folderName && ch.folderName.newValue) syncCharFromFile().catch(() => {});
+});
 chrome.storage.onChanged.addListener((ch) => {
   if (ch.stats || ch.folderPerm || ch.settings) updateBadge();
   if (ch.history || ch.dict || ch.snippets) scheduleBackup();
@@ -262,6 +318,9 @@ const handlers = {
   async openStudio(msg) {
     await openStudio(msg.hash);
     return { ok: true };
+  },
+  async charLibSync() {
+    return syncCharFromFile();
   },
   async status() {
     const { stats, folderPerm, folderName } = await chrome.storage.local.get(['stats', 'folderPerm', 'folderName']);
