@@ -51,6 +51,14 @@ async function write(msg) {
   let side = [];
   try { side = await writeSidecars(r.dir, r.name, msg.meta, msg.t, S.sidecar); } catch (e) { console.warn('정보 파일 저장 실패', e); }
   if (msg.meta) await idbSet('meta', r.path, Object.assign({}, msg.meta, { t: msg.t, source: 'capture' }));
+  if (subdir && dirsCache && Array.isArray(dirsCache.dirs)) {
+    const parts = subdir.split('/').filter(Boolean);
+    for (let i = 1; i <= parts.length; i++) {
+      const p = parts.slice(0, i).join('/');
+      if (!/^(_휴지통|_백업)(\/|$)/.test(p) && !dirsCache.dirs.includes(p)) dirsCache.dirs.push(p);
+    }
+    dirsCache.dirs.sort();
+  }
   libCache = null; // 새 사진 → 목록 다시 읽기
   return { ok: true, via: 'folder', path: r.path, name: r.name, side };
 }
@@ -58,7 +66,32 @@ async function write(msg) {
 /* ---------- 패널용 사진 보기 ---------- */
 const TRASH = '_휴지통';
 let libCache = null;
+let dirsCache = null;
 const statQ = makeQueue(24), thumbQ = makeQueue(4);
+// 폴더 이름만 빠르게 훑기 (이미지 파일 getFile/stat 전혀 안 함)
+async function listDirsOnly(root, fresh) {
+  if (!fresh && dirsCache && Date.now() - dirsCache.t < 60000) return dirsCache.dirs;
+  if (!fresh && libCache && Date.now() - libCache.t < 20000 && Array.isArray(libCache.dirs)) {
+    const dirs = libCache.dirs.filter((d) => !/^(_휴지통|_백업)(\/|$)/.test(d));
+    dirsCache = { t: Date.now(), dirs };
+    return dirs;
+  }
+  const out = [];
+  async function walk(dir, path, depth) {
+    const subs = [];
+    for await (const [name, h] of dir.entries()) {
+      if (h.kind !== 'directory' || name.startsWith('.') || name === '_휴지통' || name === '_백업') continue;
+      const p = path ? `${path}/${name}` : name;
+      out.push(p);
+      if (depth < 5) subs.push([h, p]);
+    }
+    if (subs.length) await Promise.all(subs.map(([h, p]) => walk(h, p, depth + 1)));
+  }
+  await walk(root, '', 0);
+  out.sort();
+  dirsCache = { t: Date.now(), dirs: out };
+  return out;
+}
 async function libFiles(root, fresh) {
   if (!fresh && libCache && Date.now() - libCache.t < 20000) return libCache.files;
   const { files, dirs } = await listImages(root);
@@ -86,6 +119,13 @@ const slimMeta = (m) => (m ? { prompt: m.prompt || '', neg: m.neg || '', chars: 
 async function lib(msg) {
   const root = await grantedRoot();
   if (!root) return { ok: false, reason: (await getRoot()) ? 'perm' : 'nofolder' };
+
+  // 골라서 저장할 때 고를 수 있는 폴더들 (파일 stat 없이 디렉토리만 즉시 스캔)
+  if (msg.op === 'dirs') {
+    const dirs = await listDirsOnly(root, !!msg.fresh);
+    return { ok: true, folder: root.name, dirs };
+  }
+
   const files = await libFiles(root, msg.fresh);
 
   if (msg.op === 'list') {
@@ -129,11 +169,6 @@ async function lib(msg) {
     const page = list.slice(off, off + lim);
     const items = await Promise.all(page.map(async (f) => ({ path: f.path, name: f.name, mtime: f.mtime, thumb: await thumbData(f) })));
     return { ok: true, folder: root.name, total: list.length, dirs, items, days, day };
-  }
-
-  // 골라서 저장할 때 고를 수 있는 폴더들
-  if (msg.op === 'dirs') {
-    return { ok: true, folder: root.name, dirs: (libCache.dirs || []).filter((d) => !/^(_휴지통|_백업)(\/|$)/.test(d)) };
   }
 
   if (msg.op === 'full') {

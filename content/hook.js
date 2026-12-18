@@ -15,7 +15,152 @@
     if (d.type === 'cfg') Object.assign(cfg, d.cfg);
     else if (d.type === 'scan') scanPage();
     else if (d.type === 'fieldExpanded') fieldSnips = { names: d.names || [], t: Date.now() };
+    else if (d.type === 'macros') {
+      sendMacros();
+    } else if (d.type === 'editMacro') {
+      const ctx = findMacroContext();
+      const target = ctx.list && ctx.list.find((x) => x && String(x.id) === String(d.id));
+      if (ctx.onEditMacro && target) {
+        try {
+          ctx.onEditMacro({ preventDefault() {}, stopPropagation() {}, currentTarget: null, target: null }, target);
+          watchMacros(ctx);
+          post({ type: 'macroAction', action: 'edit', id: String(d.id), ok: true });
+        } catch (err) {
+          post({ type: 'macroAction', action: 'edit', id: String(d.id), ok: false });
+        }
+      } else {
+        post({ type: 'macroAction', action: 'edit', id: String(d.id), ok: false });
+      }
+    } else if (d.type === 'newMacro') {
+      const ctx = findMacroContext();
+      let ok = false;
+      if (ctx.onAddMacro) {
+        try {
+          ctx.onAddMacro({ preventDefault() {}, stopPropagation() {}, currentTarget: null, target: null });
+          watchMacros(ctx);
+          ok = true;
+        } catch (err) { ok = false; }
+      } else if (ctx.addBtn) {
+        try {
+          ctx.addBtn.click();
+          watchMacros(ctx);
+          ok = true;
+        } catch (err) { ok = false; }
+      }
+      post({ type: 'macroAction', action: 'new', ok });
+    }
   });
+  let macroUnsub = null, watchedAtom = null, macroSyncT = 0;
+  function sendMacros() {
+    const ctx = findMacroContext();
+    watchMacros(ctx);
+    const l = ctx.list;
+    post({ type: 'macros', list: l ? l.map((x) => ({ id: x.id, label: String(x.label || ''), expansion: String(x.expansion || ''), color: x.color || '#808080', isCategory: !!x.isCategory, childOrder: Array.isArray(x.childOrder) ? x.childOrder.slice() : null, categoryOrder: Array.isArray(x.categoryOrder) ? x.categoryOrder.slice() : null })) : null });
+  }
+  function watchMacros(ctx) {
+    if (!ctx || !ctx.store || !ctx.atom || typeof ctx.store.sub !== 'function') return;
+    if (watchedAtom === ctx.atom && macroUnsub) return;
+    if (macroUnsub) { try { macroUnsub(); } catch (e) { /* noop */ } macroUnsub = null; }
+    watchedAtom = ctx.atom;
+    try {
+      macroUnsub = ctx.store.sub(ctx.atom, () => {
+        clearTimeout(macroSyncT);
+        macroSyncT = setTimeout(() => {
+          try {
+            const cur = typeof ctx.store.get === 'function' ? ctx.store.get(ctx.atom) : null;
+            if (Array.isArray(cur)) {
+              post({ type: 'macros', list: cur.map((x) => ({ id: x.id, label: String(x.label || ''), expansion: String(x.expansion || ''), color: x.color || '#808080', isCategory: !!x.isCategory, childOrder: Array.isArray(x.childOrder) ? x.childOrder.slice() : null, categoryOrder: Array.isArray(x.categoryOrder) ? x.categoryOrder.slice() : null })) });
+            } else {
+              sendMacros();
+            }
+          } catch (e) { sendMacros(); }
+        }, 60);
+      });
+    } catch (e) { macroUnsub = null; }
+  }
+  // NovelAI Prompt Chunks (청크) 목록 · Jotai 스토어 · 공식 편집/추가 핸들러 탐색 (모든 계정 공용)
+  function findMacroContext() {
+    const res = { list: null, store: null, atom: null, onEditMacro: null, editFiber: null, onAddMacro: null, addBtn: null };
+    try {
+      const root = document.getElementById('__next') || document.body.firstElementChild;
+      const fk = root && Object.keys(root).find((k) => k.startsWith('__reactContainer') || k.startsWith('__reactFiber'));
+      if (!fk) return res;
+      let st = root[fk];
+      if (st && st.current) st = st.current;
+      const seen = new Set();
+      let n = 0;
+      const looks = (v) => Array.isArray(v) && v.length && v[0] && typeof v[0] === 'object' && 'expansion' in v[0] && 'isCategory' in v[0];
+      const isJotaiStore = (o) => !!(o && typeof o === 'object' && typeof o.get === 'function' && typeof o.set === 'function' && typeof o.sub === 'function');
+      const isJotaiAtom = (o) => !!(o && typeof o === 'object' && typeof o.read === 'function' && typeof o.write === 'function');
+      const scan = (v, dep) => {
+        if (res.list || !v || typeof v !== 'object' || seen.has(v) || dep > 5) return;
+        seen.add(v);
+        if (looks(v)) { res.list = v; return; }
+        for (const k of Object.keys(v)) { if (k === '_owner' || k === 'return' || k === 'stateNode') continue; try { scan(v[k], dep + 1); } catch (e) { /* noop */ } }
+      };
+      const stack = [st];
+      while (stack.length && n < 25000 && !(res.list && res.store && res.atom && res.onEditMacro)) {
+        const f = stack.pop();
+        n++;
+        let s = f.memoizedState;
+        for (let i = 0; s && i < 45; i++, s = s.next) {
+          const m = s.memoizedState;
+          if (Array.isArray(m) && looks(m[0])) {
+            if (!res.list) res.list = m[0];
+            if (!res.store && isJotaiStore(m[1])) res.store = m[1];
+            if (!res.atom && isJotaiAtom(m[2])) res.atom = m[2];
+          } else if (!res.list) {
+            scan(m, 0);
+          }
+        }
+        const p = f.memoizedProps;
+        if (p && typeof p === 'object') {
+          if (!res.onEditMacro && typeof p.onEditMacro === 'function') {
+            res.onEditMacro = p.onEditMacro;
+            res.editFiber = f;
+          }
+          if (!res.onAddMacro) {
+            for (const k of Object.keys(p)) {
+              if (/^on(Add|Create|New)(Macro|Chunk)$/i.test(k) && typeof p[k] === 'function') {
+                res.onAddMacro = p[k];
+                break;
+              }
+            }
+          }
+          if (!res.list) scan(p, 0);
+        }
+        if (f.sibling) stack.push(f.sibling);
+        if (f.child) stack.push(f.child);
+      }
+      // 새 청크 추가 버튼이 editFiber 의 부모(청크 패널) 안에 있으면 같이 탐색
+      if (res.editFiber && !res.onAddMacro) {
+        let owner = res.editFiber.return;
+        for (let up = 0; up < 3 && owner && owner.return; up++) owner = owner.return;
+        if (owner) {
+          const sub = [owner];
+          let k = 0;
+          while (sub.length && k < 1500 && !res.onAddMacro && !res.addBtn) {
+            const cur = sub.pop();
+            k++;
+            const pr = cur.memoizedProps;
+            if (pr && typeof pr === 'object') {
+              for (const pk of Object.keys(pr)) {
+                if (/^on(Add|Create|New)(Macro|Chunk)$/i.test(pk) && typeof pr[pk] === 'function') { res.onAddMacro = pr[pk]; break; }
+              }
+            }
+            if (!res.addBtn && cur.stateNode && cur.stateNode.tagName === 'BUTTON') {
+              const btn = cur.stateNode;
+              const txt = ((btn.getAttribute('aria-label') || '') + ' ' + (btn.getAttribute('title') || '') + ' ' + (btn.textContent || '')).trim();
+              if (/(?:add|new|create)\s*(?:prompt\s*)?(?:chunk|macro)/i.test(txt)) res.addBtn = btn;
+            }
+            if (cur.sibling && cur !== owner) sub.push(cur.sibling);
+            if (cur.child) sub.push(cur.child);
+          }
+        }
+      }
+      return res;
+    } catch (e) { return res; }
+  }
   // 패널이 생성 버튼 누를 때 칸에서 미리 펼친 경우 → 기록에 쓸 치환어 이름
   let fieldSnips = null;
 

@@ -1409,6 +1409,8 @@ function renderTrOut() {
     </div></div>` : ''}`;
 }
 // 번역 결과를 열려 있는 NovelAI 탭의 프롬프트 칸에 넣음 (그 탭으로 이동)
+// 기록 고치기는 백그라운드에서 한 줄로 처리 (새 생성 기록과 겹쳐 덮이지 않게)
+const histOp = (op) => chrome.runtime.sendMessage(Object.assign({ type: 'histOp' }, op)).catch((e) => ({ ok: false, error: e.message }));
 async function sendToNai(text) {
   const matches = chrome.runtime.getManifest().content_scripts[0].matches;
   const tabs = (await chrome.tabs.query({ url: matches })).filter((t) => /\/image/.test(t.url || ''));
@@ -1569,7 +1571,7 @@ function viewHistory() {
   if (hc) hc.addEventListener('click', async () => {
     if (!confirm('즐겨찾기를 제외한 기록을 모두 지울까요?')) return;
     hist = hist.filter((h) => h.fav);
-    await chrome.storage.local.set({ history: hist });
+    await histOp({ op: 'clearKeepFav' });
     viewHistory();
   });
   const seg = [['all', '전체'], ['gen', '생성'], ['tr', '번역'], ['fav', '즐겨찾기']];
@@ -1598,8 +1600,8 @@ function viewHistory() {
     const h = hist.find((x) => x.id === b.closest('[data-id]').dataset.id);
     if (!h) return;
     const a = b.dataset.h;
-    if (a === 'fav') { h.fav = !h.fav; await chrome.storage.local.set({ history: hist }); }
-    else if (a === 'del') { hist = hist.filter((x) => x !== h); await chrome.storage.local.set({ history: hist }); }
+    if (a === 'fav') { h.fav = !h.fav; await histOp({ op: 'fav', id: h.id, fav: h.fav }); }
+    else if (a === 'del') { hist = hist.filter((x) => x !== h); await histOp({ op: 'del', id: h.id }); }
     else if (a === 'copy') copyText(h.type === 'gen' ? h.prompt : h.dst);
     else if (a === 'neg') copyText(h.neg || '');
     else if (a === 'sec') {
@@ -1808,7 +1810,8 @@ function viewSettings() {
       <div class="card"><h3>화면</h3>
         <div class="opt"><div class="t"><div class="a">노트 색 ${tip(`자동은 윈도우 · 브라우저의 밝게/어둡게 설정을 따라가요`)}</div></div>
           <div class="seg" id="thseg">${[['auto', '자동'], ['light', '밝은 노트'], ['dark', '밤 노트']].map(([k, l]) => `<button data-th="${k}" class="${S.theme === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-        <div id="colors">${colorsHTML()}</div></div>
+        <div id="colors">${colorsHTML()}</div>
+        <div class="opt"><div class="t"><div class="a">NovelAI 왼쪽 줄 스크롤 줄이기 ${tip(`큰 칸을 줄이고, Reference Images · Image Settings 는 머리를 눌러 접고 펴요. 왼쪽 줄 오른쪽 가장자리를 끌면 폭이 바뀌어요 (두 번 누르면 원래 폭)`)}</div></div>${sw('data-k="compactUI"', S.compactUI !== false)}</div></div>
       <div class="card"><h3>번역</h3>
         <div class="opt"><div class="t"><div class="a">태그 모드 ${tip(`쉼표 단위로 나눠서 번역하고 태그 모양으로 다듬어요`)}</div></div>${sw('data-k="tagMode"', S.tagMode)}</div>
         <div class="opt"><div class="t"><div class="a">소문자로</div></div>${sw('data-k="lowercase"', S.lowercase)}</div>
@@ -1932,11 +1935,10 @@ function viewSettings() {
     if (!f) return;
     try {
       const j = JSON.parse(await f.text());
-      const { history: cur = [], dict: cd = {}, snippets: cs = {} } = await chrome.storage.local.get(['history', 'dict', 'snippets']);
-      const ids = new Set(cur.map((h) => h.id));
-      (j.history || []).forEach((h) => { if (h && h.id && !ids.has(h.id)) cur.push(h); });
-      cur.sort((a, b) => (b.t || 0) - (a.t || 0));
-      await chrome.storage.local.set({ history: cur, dict: Object.assign(cd, j.dict || {}), snippets: Object.assign(cs, j.snippets || {}) });
+      const { dict: cd = {}, snippets: cs = {} } = await chrome.storage.local.get(['dict', 'snippets']);
+      const r = await histOp({ op: 'merge', items: j.history || [] });
+      if (!r || !r.ok) throw new Error((r && r.error) || 'history');
+      await chrome.storage.local.set({ dict: Object.assign(cd, j.dict || {}), snippets: Object.assign(cs, j.snippets || {}) });
       toast(`불러왔어요 · 기록 ${(j.history || []).length}개 · 사전 ${Object.keys(j.dict || {}).length}개 · 치환어 ${Object.keys(j.snippets || {}).length}개`, 'ok');
     } catch (err) { toast('백업 파일을 읽지 못했어요', 'err'); }
     imp.value = '';
@@ -1977,7 +1979,8 @@ function viewSettings() {
     } else if (a === 'import') imp.click();
     else if (a === 'wipe') {
       if (!confirm('기록 · 사전 · 번역 기억 · 설정을 모두 지울까요? (폴더 연결과 폴더 안 파일은 그대로예요)')) return;
-      await chrome.storage.local.set({ history: [], dict: {}, trCache: {}, savedHashes: [], settings: Object.assign({}, X.DEFAULTS) });
+      await histOp({ op: 'clear' });
+      await chrome.storage.local.set({ dict: {}, trCache: {}, savedHashes: [], settings: Object.assign({}, X.DEFAULTS) });
       S = await X.getSettings();
       trCacheN = 0;
       toast('초기화했어요', 'ok');

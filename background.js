@@ -1,9 +1,10 @@
-import { EXT, getSettings, translatePrompt, computeTarget, convertBlob, convOpts, outKind, saveConvert, blobToDataURL, today, uid, sidecarJSON, sidecarTXT, baseName } from './shared.js';
+import { EXT, getSettings, translatePrompt, computeTarget, convertBlob, convOpts, outKind, saveConvert, blobToDataURL, today, uid, sidecarJSON, sidecarTXT, baseName, idbGet, idbSet, idbDel } from './shared.js';
 
 /* ------------------------------------------------------------------ *
  * 직렬 처리 (기록 동시 수정 방지)
  * ------------------------------------------------------------------ */
 let lock = Promise.resolve();
+const RECENT = 'recent:', RECENT_INDEX = 'recent:index', RECENT_MAX = 10;
 const serial = (fn) => (lock = lock.then(fn, fn));
 
 /* ------------------------------------------------------------------ *
@@ -147,11 +148,15 @@ async function saveImage(msg) {
     res.fallbackReason = reason;
   }
   if (res.ok) {
-    if (msg.hash) {
-      savedHashes.push(msg.hash);
-      await chrome.storage.local.set({ savedHashes: savedHashes.slice(-3000) });
-    }
-    await bumpStats();
+    // 여러 장이 한꺼번에 저장되면 읽고-쓰기가 겹쳐 목록 · 오늘 수가 덮이므로 한 줄로 세워서
+    await serial(async () => {
+      if (msg.hash) {
+        const { savedHashes: cur = [] } = await chrome.storage.local.get('savedHashes');
+        if (!cur.includes(msg.hash)) cur.push(msg.hash);
+        await chrome.storage.local.set({ savedHashes: cur.slice(-3000) });
+      }
+      await bumpStats();
+    });
     chrome.runtime.sendMessage({ type: 'saved', via: res.via, path: res.path, side: res.side || [], meta: msg.meta || null, t: msg.t || Date.now() }).catch(() => {});
   }
   return res;
@@ -193,19 +198,61 @@ const handlers = {
     await addTrHistory(msg.src, msg.dst);
     return { ok: true };
   },
+  // 최근 생성 그림 (폴더 저장과 별개) — 새로고침해도 패널 '사진' 칸에 다시 띄우려고 확장 프로그램 안에만 10장 보관
+  recentPut: (msg) => serial(async () => {
+    const it = msg.item;
+    if (!it || !it.id || !it.dataUrl) return { ok: false, error: 'bad item' };
+    const ids = ((await idbGet('kv', RECENT_INDEX).catch(() => null)) || []).filter((x) => x !== it.id);
+    await idbSet('kv', RECENT + it.id, it);
+    ids.unshift(it.id);
+    for (const old of ids.splice(RECENT_MAX)) await idbDel('kv', RECENT + old).catch(() => {});
+    await idbSet('kv', RECENT_INDEX, ids);
+    return { ok: true };
+  }),
+  recentUpdate: (msg) => serial(async () => {
+    const cur = await idbGet('kv', RECENT + msg.id).catch(() => null);
+    if (!cur) return { ok: false };
+    await idbSet('kv', RECENT + msg.id, Object.assign(cur, msg.patch || {}));
+    return { ok: true };
+  }),
+  async recentList() {
+    const ids = (await idbGet('kv', RECENT_INDEX).catch(() => null)) || [];
+    const items = [];
+    for (const id of ids) { const it = await idbGet('kv', RECENT + id).catch(() => null); if (it) items.push(it); }
+    return { ok: true, items };
+  },
+  // 패널 · 스튜디오의 기록 고치기도 여기서 한 줄로 (새 생성 기록이 들어오는 중에 덮어써서 사라지지 않게)
+  histOp: (msg) => serial(async () => {
+    let { history = [] } = await chrome.storage.local.get('history');
+    const id = msg.id;
+    if (msg.op === 'fav') history = history.map((h) => (h.id === id ? Object.assign({}, h, { fav: msg.fav == null ? !h.fav : !!msg.fav }) : h));
+    else if (msg.op === 'del') history = history.filter((h) => h.id !== id);
+    else if (msg.op === 'clearKeepFav') history = history.filter((h) => h.fav);
+    else if (msg.op === 'clear') history = [];
+    else if (msg.op === 'merge') {
+      const ids = new Set(history.map((h) => h.id));
+      let added = 0;
+      for (const h of msg.items || []) if (h && h.id && !ids.has(h.id)) { history.push(h); ids.add(h.id); added++; }
+      history.sort((a, b) => (b.t || 0) - (a.t || 0));
+      await chrome.storage.local.set({ history });
+      return { ok: true, added };
+    } else return { ok: false, error: 'unknown op' };
+    await chrome.storage.local.set({ history });
+    return { ok: true };
+  }),
   save: saveImage,
   // 패널의 "내 폴더" 사진 보기 — 폴더는 offscreen 문서만 읽을 수 있어서 거기로 전달
   async lib(msg) {
     return toOffscreen({ type: 'lib', op: msg.op, dir: msg.dir, q: msg.q, offset: msg.offset, limit: msg.limit, path: msg.path, fresh: msg.fresh, day: msg.day, scope: msg.scope });
   },
-  // 골라서 저장 — 기본 폴더 · 이름 · 고를 수 있는 폴더 목록
+  // 골라서 저장 — 기본 폴더 · 이름 · 고를 수 있는 폴더 목록 (skipDirs 면 디스크 대기 없이 즉시 응답)
   async saveTarget(msg) {
     const S = await getSettings();
     const kind = saveConvert(msg, S) ? outKind(S.convFormat, msg.kind || 'png') : msg.kind || 'png';
     const { subdir, name } = computeTarget({ t: msg.t, meta: msg.meta, n: msg.n, w: msg.w, h: msg.h, hash: msg.hash }, S, kind);
     const { folderName } = await chrome.storage.local.get('folderName');
     let dirs = [];
-    if (folderName) { const r = await toOffscreen({ type: 'lib', op: 'dirs', fresh: !!msg.fresh }); if (r && r.ok) dirs = r.dirs; }
+    if (folderName && !msg.skipDirs) { const r = await toOffscreen({ type: 'lib', op: 'dirs', fresh: !!msg.fresh }); if (r && r.ok) dirs = r.dirs; }
     return { ok: true, subdir, name: name.replace(/\.[^.]+$/, ''), ext: EXT[kind], dirs, folder: folderName || '', dlFolder: S.dlFolder };
   },
   async download(msg) {
@@ -260,6 +307,16 @@ chrome.runtime.onStartup.addListener(updateBadge);
   if (settings && !settings._sidecarOff) {
     settings.sidecar = 'none';
     settings._sidecarOff = true;
+    await chrome.storage.local.set({ settings });
+  }
+})();
+
+// 1.10.13: 왼쪽 줄 스크롤 줄이기는 기본 꺼짐으로 — 예전 버전에서 켜져 있던 설정도 한 번만 끔 (켜면 처음에 안내가 나옴)
+(async () => {
+  const { settings } = await chrome.storage.local.get('settings');
+  if (settings && !settings._compactOff) {
+    settings.compactUI = false;
+    settings._compactOff = true;
     await chrome.storage.local.set({ settings });
   }
 })();
