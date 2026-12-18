@@ -6212,9 +6212,49 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
     let existing = !!prevSeen;
     if (!existing) { try { const d3 = await sget('settings'); existing = !!(d3 && d3.settings); } catch (e) { /* 모름 */ } }
     const sorry = existing && WHATS_NEW.sorry && (!prevSeen || verLt(prevSeen, WHATS_NEW.sorryUntil));
-    const msg = whatsNewMsg(prevSeen);
-    if (sorry) toast(WHATS_NEW.sorry, 'info', 9000);
-    if (msg) setTimeout(() => toast(msg, 'info', 14000), sorry ? 900 : 0);
+    const groups = WHATS_NEW.notes.filter(([v]) => !prevSeen || verLt(prevSeen, v));
+    if (sorry || groups.length) whatsNewPopup(sorry, groups);
+  }
+  /* 업데이트 안내 팝업 (토스트 대신 자체 팝업): 사과문 + 버전별 바뀐 점. 닫기 · 바깥 · Esc 로 닫힘 */
+  const WN_CSS = `:host{all:initial}
+.ov{position:fixed;inset:0;z-index:2147483646;display:grid;place-items:center;background:rgba(10,8,12,.55);font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;animation:fd .16s ease-out}
+@keyframes fd{from{opacity:0}}
+.bx{width:min(440px,calc(100vw - 32px));max-height:min(620px,calc(100vh - 48px));display:flex;flex-direction:column;background:#211d24;color:#f3eee6;border:1px solid rgba(233,196,106,.35);border-radius:16px;box-shadow:0 18px 50px rgba(0,0,0,.5);animation:pp .2s cubic-bezier(.2,.8,.2,1)}
+@keyframes pp{from{opacity:0;transform:translateY(8px) scale(.98)}}
+.hd{display:flex;align-items:center;gap:10px;padding:16px 18px 10px}
+.hd svg{width:40px;height:40px;flex:none}
+.hd b{font-size:16px}.hd small{display:block;font-size:12px;opacity:.55;margin-top:2px}
+.bdy{overflow-y:auto;padding:2px 18px 6px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent}
+.so{margin:4px 0 12px;padding:11px 13px;border-radius:11px;background:rgba(242,160,123,.1);border:1px solid rgba(242,160,123,.35);font-size:13.5px;line-height:1.65}
+.vg{margin:0 0 12px}
+.vg h4{margin:0 0 6px;font-size:12.5px;font-weight:700;color:#e9c46a}
+.vg ul{margin:0;padding-left:18px;font-size:13.5px;line-height:1.65}
+.vg li{margin:2px 0}
+.ft{display:flex;justify-content:flex-end;padding:10px 18px 16px}
+button{all:unset;cursor:pointer;padding:8px 18px;border-radius:9px;font-size:13.5px;font-weight:700;background:#e9c46a;color:#211d24}
+button:hover{filter:brightness(1.07)}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.ov,.bx{animation:none}}`;
+  function whatsNewPopup(sorry, groups) {
+    if (document.getElementById('nai-folio-whatsnew')) return;
+    const host = document.createElement('div');
+    host.id = 'nai-folio-whatsnew';
+    const sr = host.attachShadow({ mode: 'open' });
+    const sh = new CSSStyleSheet();
+    sh.replaceSync(WN_CSS);
+    sr.adoptedStyleSheets = [sh];
+    const icon = CG_SPRITE.replace('class="sp"', '');
+    sr.innerHTML = `<div class="ov"><div class="bx" role="dialog" aria-modal="true" aria-label="NAI Folio 업데이트 안내">
+      <div class="hd">${icon}<div><b>NAI Folio ${esc(WHATS_NEW.ver)} 업데이트</b><small>바뀐 점을 알려 드려요</small></div></div>
+      <div class="bdy">${sorry ? `<div class="so">${esc(WHATS_NEW.sorry)}</div>` : ''}${groups.map(([v, items]) => `<div class="vg"><h4>${esc(v)}</h4><ul>${items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>`).join('')}</div>
+      <div class="ft"><button type="button" data-x>확인</button></div></div></div>`;
+    document.documentElement.appendChild(host);
+    const close = () => { host.remove(); removeEventListener('keydown', onKey, true); };
+    const onKey = (e) => { if (e.key === 'Escape' || (e.key === 'Enter' && !editableRoot(e.composedPath()[0]))) { e.preventDefault(); e.stopPropagation(); close(); } };
+    sr.querySelector('[data-x]').addEventListener('click', close);
+    sr.querySelector('.ov').addEventListener('click', (e) => { if (e.target === e.currentTarget) close(); });
+    addEventListener('keydown', onKey, true);
+    setTimeout(() => { const b = sr.querySelector('[data-x]'); if (b) b.focus({ preventScroll: true }); }, 50);
   }
 
   /* ---------- 왼쪽 줄 스크롤 줄이기 첫 안내 (켤 때 한 번만) ----------
