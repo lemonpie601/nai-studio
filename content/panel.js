@@ -2831,10 +2831,74 @@ svg{flex:none;width:18px;height:18px}
     const node = e.target && e.target.closest && e.target.closest('.macro-node');
     const pm = node && node.closest('.ProseMirror');
     if (!pm || !node.closest('.character-prompt-input')) return;
+    chunkPeekClose();
     // NovelAI 가 먼저 풀었으면(칩이 사라졌으면) 아무것도 안 함 → 두 번 풀리는 일 없음
     setTimeout(() => { if (node.isConnected && pm.contains(node)) pmUnchip(pm, node); }, 90);
   }, true);
+  /* ---------- 청크 칩 한 번 누르기 → 안에 든 내용을 말풍선으로 보여 줌 (두 번 누르면 풀기는 그대로) ---------- */
+  let cpHost = null, cpFor = null, cpTimer = 0;
+  const CP_CSS = `:host{all:initial}
+.bx{position:fixed;z-index:2147483646;max-width:min(360px,calc(100vw - 24px));min-width:180px;background:#211d24;color:#f3eee6;border:1px solid rgba(255,255,255,.14);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.45);font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;animation:pop .14s ease-out}
+@keyframes pop{from{opacity:0;transform:translateY(-3px)}}
+.hd{display:flex;align-items:center;gap:7px;padding:9px 12px 7px;font-size:13px;font-weight:700;border-bottom:1px solid rgba(255,255,255,.08)}
+.dot{width:9px;height:9px;border-radius:50%;flex:none}
+.tx{padding:9px 12px;font-size:12.5px;line-height:1.6;white-space:pre-wrap;word-break:break-word;max-height:260px;overflow:auto;user-select:text}
+.tx.none{opacity:.55}
+.ft{padding:0 12px 9px;font-size:11px;opacity:.5}
+@media (prefers-reduced-motion:reduce){.bx{animation:none}}`;
+  function chunkPeekClose() {
+    clearTimeout(cpTimer); cpTimer = 0;
+    if (!cpHost) return;
+    cpHost.remove(); cpHost = null; cpFor = null;
+    removeEventListener('pointerdown', cpOutside, true);
+    removeEventListener('keydown', cpKey, true);
+    removeEventListener('scroll', chunkPeekClose, true);
+    removeEventListener('resize', chunkPeekClose);
+  }
+  function cpOutside(e) { if (cpHost && !e.composedPath().includes(cpHost) && !e.composedPath().includes(cpFor)) chunkPeekClose(); }
+  function cpKey(e) { if (e.key === 'Escape') { e.stopPropagation(); chunkPeekClose(); } }
+  function chunkPeekShow(chip, label, exp, color) {
+    chunkPeekClose();
+    cpFor = chip;
+    cpHost = document.createElement('div');
+    cpHost.id = 'nai-folio-chunkpeek';
+    const sr = cpHost.attachShadow({ mode: 'open' });
+    const sh = new CSSStyleSheet();
+    sh.replaceSync(CP_CSS);
+    sr.adoptedStyleSheets = [sh];
+    sr.innerHTML = `<div class="bx" role="dialog" aria-label="청크 내용"><div class="hd"><span class="dot" style="background:${esc(color || '#888888')}"></span>${esc(label)}</div><div class="tx${exp ? '' : ' none'}">${exp ? esc(exp) : '(내용을 찾지 못했어요)'}</div><div class="ft">두 번 누르면 청크가 풀려요 · Esc 닫기</div></div>`;
+    document.documentElement.appendChild(cpHost);
+    const bx = sr.querySelector('.bx');
+    const r = chip.getBoundingClientRect(), w = bx.offsetWidth, h = bx.offsetHeight;
+    const x = Math.max(12, Math.min(innerWidth - w - 12, r.left));
+    const y = r.bottom + 6 + h <= innerHeight - 8 ? r.bottom + 6 : Math.max(8, r.top - 6 - h);
+    bx.style.left = x + 'px'; bx.style.top = y + 'px';
+    addEventListener('pointerdown', cpOutside, true);
+    addEventListener('keydown', cpKey, true);
+    addEventListener('scroll', chunkPeekClose, true);
+    addEventListener('resize', chunkPeekClose);
+  }
+  // 한 번 누르기는 잠깐 기다렸다가 띄움 → 바로 두 번째 누르기(풀기)가 오면 취소
+  function chunkPeekLater(chip, get) {
+    if (cpFor === chip) { chunkPeekClose(); return; } // 같은 칩 다시 누르면 닫기
+    clearTimeout(cpTimer);
+    cpTimer = setTimeout(() => { cpTimer = 0; if (chip.isConnected) { const d = get(); chunkPeekShow(chip, d.label, d.exp, d.color); } }, 260);
+  }
+  function peChipClick(e) {
+    const chip = e.target && e.target.closest && e.target.closest('.pe .chip');
+    if (!chip || e.detail > 1) return;
+    const label = chip.dataset.l || chip.textContent.trim();
+    chunkPeekLater(chip, () => { const m = macroOf(label); return { label, exp: (m && m.expansion) || '', color: m && m.color }; });
+  }
+  document.addEventListener('click', (e) => {
+    if (!isActive() || S.compactUI === false || e.detail > 1) return;
+    const node = e.target && e.target.closest && e.target.closest('.macro-node');
+    if (!node || !node.closest('.character-prompt-input .ProseMirror')) return;
+    const label = node.getAttribute('data-macro-label') || node.textContent.trim();
+    chunkPeekLater(node, () => { const m = macroOf(label); return { label, exp: chunkText(label, node.getAttribute('data-macro-expansion')), color: node.getAttribute('data-macro-color') || (m && m.color) }; });
+  }, true);
   function peUnchipDbl(e) {
+    chunkPeekClose();
     const chip = e.target && e.target.closest && e.target.closest('.pe .chip');
     if (!chip) return;
     e.preventDefault();
@@ -3147,6 +3211,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     el.addEventListener('keydown', cmKey);
     el.addEventListener('paste', cmPaste);
     el.addEventListener('dblclick', peUnchipDbl);
+    el.addEventListener('click', peChipClick);
     peUndoBind(el);
     el.addEventListener('focusin', (e) => {
       if (e.target.classList && e.target.classList.contains('pe')) {
@@ -3424,7 +3489,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
   }
   // ----- 칩 편집칸 (NovelAI 청크처럼 색 칩으로 보임) -----
   function macroOf(label) { const m = CK.byLabel.get(label); if (m) return m; const h = cmLib().chips[label]; if (!h) return null; const d = document.createElement('div'); d.innerHTML = h; const s = d.firstElementChild; return s ? { id: s.getAttribute('data-macro-id') || '', label, expansion: s.getAttribute('data-macro-expansion') || '', color: s.getAttribute('data-macro-color') || '#888888' } : null; }
-  const peChip = (label) => { const m = macroOf(label); return `<span class="chip" contenteditable="false" data-l="${esc(label)}" style="--c:${esc((m && m.color) || '#888888')}" title="${esc(m ? m.expansion.slice(0, 300) : '')}">${esc(label)}</span>`; };
+  const peChip = (label) => { const m = macroOf(label); return `<span class="chip" contenteditable="false" data-l="${esc(label)}" style="--c:${esc((m && m.color) || '#888888')}" title="눌러서 내용 보기 · 두 번 눌러 풀기">${esc(label)}</span>`; };
   function peHtml(src) {
     const s = String(src || '');
     const html = s.split(/(⟦[^⟦⟧]+⟧)/).map((seg) => {
@@ -4372,6 +4437,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     });
     el.addEventListener('paste', cmPaste);
     el.addEventListener('dblclick', peUnchipDbl);
+    el.addEventListener('click', peChipClick);
     peUndoBind(el);
     el.addEventListener('mousedown', (e) => { if (e.target.closest('.ac button')) e.preventDefault(); });
     el.addEventListener('click', (e) => {
@@ -5989,7 +6055,7 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
     ver: '1.10.14',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
-    msg: '새 기능이 나왔어요 ✦ NAI Folio 1.10.14\n· 편집칸에서 Ctrl+Z 되돌리기 · Ctrl+Y(Ctrl+Shift+Z) 다시 하기가 돼요 (칩 넣기 · 강조 · 청크 풀기도 되돌려져요)\n· 이제 기록에서 고른 예전 그림도 그대로 저장돼요 (Alt+S 포함)\n· 캐릭터 탭에서 청크를 두 번 누르면 풀려서 글자로 들어가요\n· 왼쪽 줄 스크롤 줄이기는 이제 기본 꺼짐 · 켜면 처음에 안내가 나와요\n· Undesired Content 를 따로 떼어 두면(Detach) 베이스 · 네거티브 모두 1칸으로, 네거티브는 바로 아래에 보여요 (다시 붙이기는 네거티브 옵션 줄에)',
+    msg: '새 기능이 나왔어요 ✦ NAI Folio 1.10.14\n· 청크를 한 번 누르면 안에 든 내용을 볼 수 있어요\n· 편집칸에서 Ctrl+Z 되돌리기 · Ctrl+Y(Ctrl+Shift+Z) 다시 하기가 돼요 (칩 넣기 · 강조 · 청크 풀기도 되돌려져요)\n· 이제 기록에서 고른 예전 그림도 그대로 저장돼요 (Alt+S 포함)\n· 캐릭터 탭에서 청크를 두 번 누르면 풀려서 글자로 들어가요\n· 왼쪽 줄 스크롤 줄이기는 이제 기본 꺼짐 · 켜면 처음에 안내가 나와요\n· Undesired Content 를 따로 떼어 두면(Detach) 베이스 · 네거티브 모두 1칸으로, 네거티브는 바로 아래에 보여요 (다시 붙이기는 네거티브 옵션 줄에)',
   };
   let prevSeen = '';
   const verLt = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; };
