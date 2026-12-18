@@ -942,10 +942,10 @@
 [data-nf-wrap] > .image-gen-prompt-main > div:last-child{flex:1 1 auto;grid-template-rows:minmax(0,1fr)!important;min-height:0}
 [data-nf-wrap] > .image-gen-prompt-main[data-nf-pm="1"] > div:last-child,[data-nf-pwrap="1"]{background:transparent!important;border:0!important;box-shadow:none!important;outline:none!important;padding:0!important;border-radius:0!important}
 [data-nf-wrap] > .image-gen-prompt-main > div:last-child > div{min-height:0}
-.image-gen-prompt-main .prompt-input-box-base-prompt,.image-gen-prompt-main .prompt-input-box-undesired-content{height:100%!important}
-.image-gen-prompt-main .prompt-input-box-base-prompt > .relative,.image-gen-prompt-main .prompt-input-box-undesired-content > .relative{flex:1 1 auto!important;min-height:0}
+.image-gen-prompt-main .prompt-input-box-base-prompt,.image-gen-prompt-main .prompt-input-box-undesired-content,.image-gen-prompt-main .prompt-input-box-prompt{height:100%!important}
+.image-gen-prompt-main .prompt-input-box-base-prompt > .relative,.image-gen-prompt-main .prompt-input-box-undesired-content > .relative,.image-gen-prompt-main .prompt-input-box-prompt > .relative{flex:1 1 auto!important;min-height:0}
 [data-nf-pcol="1"]{flex-direction:column;height:100%!important;min-height:0!important}
-[data-nf-pcol="1"] > .prompt-input-box-base-prompt,[data-nf-pcol="1"] > .prompt-input-box-undesired-content{flex:1 1 0!important;height:auto!important;min-height:0!important}
+[data-nf-pcol="1"] > .prompt-input-box-base-prompt,[data-nf-pcol="1"] > .prompt-input-box-undesired-content,[data-nf-pcol="1"] > .prompt-input-box-prompt{flex:1 1 0!important;height:auto!important;min-height:0!important}
 [data-nf-pbox-clean]{flex-direction:column;background:transparent!important;border:0!important;box-shadow:none!important;outline:none!important;padding:0!important;border-radius:0!important}
 [data-nf-pbox-clean="bp"][data-nf-bp-two="1"] > .relative,[data-nf-pbox-clean="uc"][data-nf-uc-two="1"] > .relative{background:transparent!important;border:0!important;box-shadow:none!important;outline:none!important;padding:0!important;margin:0!important;border-radius:0!important;display:flex!important;flex-direction:column!important;flex:1 1 0!important;overflow:hidden!important}
 [data-nf-pbox-clean="bp"]:not([data-nf-bp-two="1"]) > .relative,[data-nf-pbox-clean="uc"]:not([data-nf-uc-two="1"]) > .relative{flex:1 1 0!important;border-radius:10px!important;background:rgba(0,0,0,.26)!important;border:1px solid rgba(255,255,255,.10)!important;box-shadow:none!important;overflow-y:auto!important;transition:border-color .16s ease!important}
@@ -953,6 +953,10 @@
 [data-nf-pbox-clean="uc"]:not([data-nf-uc-two="1"]) > .relative:focus-within{border-color:rgba(255,115,115,.48)!important}
 [data-nf-popt="1"]{flex:none!important;margin:8px 0 0!important;padding:7px 10px!important;border-radius:10px!important;background:rgba(255,255,255,.035)!important;border:1px solid rgba(255,255,255,.10)!important;box-shadow:none!important}
 [data-nf-popt-row="1"]{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:6px!important;flex-wrap:wrap!important;width:100%!important}
+[data-nf-popt="1"]{margin:6px 0 0!important;padding:5px 9px 7px!important;gap:5px!important}
+[data-nf-popt-row="1"]{padding:0!important;min-height:0!important}
+[data-nf-popt="1"] > :not([data-nf-popt-row]){height:auto!important;min-height:0!important;padding:0!important;margin:0!important;align-items:center!important}
+[data-nf-popt="1"] > :not([data-nf-popt-row]) > *{margin:0!important}
 .nf-bp-modewrap{display:inline-flex;align-items:center;gap:2px;padding:2px;margin-left:auto;border-radius:999px;background:rgba(0,0,0,.32);border:1px solid rgba(255,255,255,.10);flex:none}
 .nf-bp-modewrap button{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;height:22px;padding:0 8px;border-radius:999px;font-family:inherit;font-size:11.5px;font-weight:700;line-height:1;white-space:nowrap;color:rgba(248,236,239,.6);transition:background .15s ease,color .15s ease,border-color .15s ease}
 .nf-bp-modewrap button:hover{color:rgb(248,236,239);background:rgba(255,255,255,.08)}
@@ -1047,7 +1051,7 @@
 .image-gen-prompt-main[data-nf-ucdet="1"] .nf-bp-modewrap[data-nf-bpk="uc"],.image-gen-prompt-main[data-nf-ucdet="1"] > .prompt-input-box-undesired-content .nf-bp-splitbtn{display:none!important}
 .nf-ucre{all:unset;box-sizing:border-box;cursor:pointer;margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;border-radius:999px;font-family:inherit;font-size:11.5px;font-weight:700;white-space:nowrap;color:#ffb0b0;background:rgba(0,0,0,.32);border:1px solid rgba(255,115,115,.30);transition:background .15s ease}
 .nf-ucre:hover{background:rgba(255,115,115,.16)}
-.image-gen-prompt-main[data-nf-ucdet="1"] .nf-bp-modewrap[data-nf-bpk="bp"],.image-gen-prompt-main[data-nf-ucdet="1"] > .prompt-input-box-base-prompt .nf-bp-splitbtn{display:none!important}
+.image-gen-prompt-main[data-nf-ucdet="1"] .nf-bp-modewrap[data-nf-bpk="bp"],.image-gen-prompt-main[data-nf-ucdet="1"] > .prompt-input-box-base-prompt .nf-bp-splitbtn,.image-gen-prompt-main[data-nf-ucdet="1"] > .prompt-input-box-prompt .nf-bp-splitbtn{display:none!important}
 `;
   const visSide = () => [...document.querySelectorAll('.image-gen-panel-sidebar')].find((e) => e.getClientRects().length) || null;
   function sideWidth() {
@@ -1533,7 +1537,7 @@
     const isOpt = (s) => /^(?:[×x✓✔]\s*)?(?:Transparent\s+BG|Quality\s+Tags\b|UC\s+Preset\b|Undesired\s+Content\s+Preset\b)/i.test(s);
     document.querySelectorAll('.image-gen-prompt-main').forEach((main) => {
       if (main.getAttribute('data-nf-pm') !== '1') main.setAttribute('data-nf-pm', '1');
-      const bp = main.querySelector('.prompt-input-box-base-prompt');
+      const bp = main.querySelector('.prompt-input-box-base-prompt, .prompt-input-box-prompt');
       const uc = main.querySelector('.prompt-input-box-undesired-content');
       const bpVis = nfShown(bp);
       const ucVis = nfShown(uc);
@@ -2507,7 +2511,7 @@ svg{flex:none;width:18px;height:18px}
     const s = visSide();
     if (!s) return;
     const targets = [
-      ['bp', '.image-gen-prompt-main .prompt-input-box-base-prompt .ProseMirror'],
+      ['bp', '.image-gen-prompt-main .prompt-input-box-base-prompt .ProseMirror, .image-gen-prompt-main .prompt-input-box-prompt .ProseMirror'],
       ['uc', '.image-gen-prompt-main .prompt-input-box-undesired-content .ProseMirror'],
     ];
     for (const [k, sel] of targets) {
@@ -4285,7 +4289,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
   const BP_CFGS = {
     bp: {
       k: 'bp', hostId: 'nai-folio-base', storeKey: 'nai-folio-bp-split',
-      boxSel: '.image-gen-prompt-main .prompt-input-box-base-prompt',
+      boxSel: '.image-gen-prompt-main .prompt-input-box-base-prompt, .image-gen-prompt-main .prompt-input-box-prompt', // NovelAI 가 캐릭터가 없으면 'Prompt'(prompt-input-box-prompt) 로 이름을 바꿈
       twoKey: 'bpTwo', splitKey: 'bpSplit', attr: 'data-nf-bp-two',
       titles: ['프롬프트 1', '프롬프트 2'],
       phs: ['상단 프롬프트 (화풍 · 퀄리티 · 고정 태그 등)…', '하단 프롬프트 (장면 · 배경 · 행동 등)…'],
@@ -6152,7 +6156,7 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
     ver: '1.10.15',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
-    msg: '새 기능이 나왔어요 ✦ NAI Folio 1.10.15\n· 프롬프트 2칸: 1칸으로 바꿀 때 마지막 입력이 사라지던 문제 · 쓰는 중 커서가 튀던 문제를 고쳤어요\n· Undesired Content 를 떼어 두면 칸이 바닥까지 채워져요\n· 청크를 한 번 누르면 안에 든 내용을 볼 수 있어요\n· 캐릭터 편집칸에서 @ 를 치면 청크 목록이 떠요\n· 편집칸에서 Ctrl+Z 되돌리기 · Ctrl+Y(Ctrl+Shift+Z) 다시 하기가 돼요 (칩 넣기 · 강조 · 청크 풀기도 되돌려져요)\n· 이제 기록에서 고른 예전 그림도 그대로 저장돼요 (Alt+S 포함)\n· 캐릭터 탭에서 청크를 두 번 누르면 풀려서 글자로 들어가요\n· 왼쪽 줄 스크롤 줄이기는 이제 기본 꺼짐 · 켜면 처음에 안내가 나와요\n· Undesired Content 를 따로 떼어 두면(Detach) 베이스 · 네거티브 모두 1칸으로, 네거티브는 바로 아래에 보여요 (다시 붙이기는 네거티브 옵션 줄에)',
+    msg: '새 기능이 나왔어요 ✦ NAI Folio 1.10.15\n· 프롬프트 2칸: 2칸을 골라도 1칸으로만 보이던 문제(NovelAI 가 칸 이름을 Prompt 로 바꾼 경우)를 고쳤어요\n· 프롬프트 2칸: 1칸으로 바꿀 때 마지막 입력이 사라지던 문제 · 쓰는 중 커서가 튀던 문제를 고쳤어요\n· Undesired Content 를 떼어 두면 칸이 바닥까지 채워져요\n· 청크를 한 번 누르면 안에 든 내용을 볼 수 있어요\n· 캐릭터 편집칸에서 @ 를 치면 청크 목록이 떠요\n· 편집칸에서 Ctrl+Z 되돌리기 · Ctrl+Y(Ctrl+Shift+Z) 다시 하기가 돼요 (칩 넣기 · 강조 · 청크 풀기도 되돌려져요)\n· 이제 기록에서 고른 예전 그림도 그대로 저장돼요 (Alt+S 포함)\n· 캐릭터 탭에서 청크를 두 번 누르면 풀려서 글자로 들어가요\n· 왼쪽 줄 스크롤 줄이기는 이제 기본 꺼짐 · 켜면 처음에 안내가 나와요\n· Undesired Content 를 따로 떼어 두면(Detach) 베이스 · 네거티브 모두 1칸으로, 네거티브는 바로 아래에 보여요 (다시 붙이기는 네거티브 옵션 줄에)',
   };
   let prevSeen = '';
   const verLt = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; };
