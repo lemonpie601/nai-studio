@@ -3177,9 +3177,13 @@ textarea:focus{border-color:rgba(245,243,194,.5)}
 .ac button.on,.ac button:hover{background:rgba(255,255,255,.09)}
 .ac small{opacity:.55;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ac .acd{width:8px;height:8px;border-radius:50%;flex:none;align-self:center;background:var(--c)}
-.ac.ck-ac{right:auto;min-width:150px;max-width:calc(100% - 16px);max-height:252px;overflow-y:auto}
-.ac.ck-ac button{align-items:center;gap:8px;height:30px;padding:0 10px;box-sizing:border-box}
-.ac.ck-ac b{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ac.ck-ac{right:auto;width:min(420px,calc(100% - 16px));max-height:300px;overflow-y:auto;gap:2px;padding:6px;background:rgb(44,39,42);border-color:rgba(255,255,255,.12);scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
+.ac.ck-ac button{display:flex;flex-direction:column;align-items:stretch;gap:3px;padding:8px 12px 8px 14px;border-radius:7px;box-sizing:border-box;border-left:3px solid transparent;min-width:0}
+.ac.ck-ac button.on,.ac.ck-ac button:hover{background:color-mix(in srgb,var(--c) 16%,rgba(255,255,255,.04));border-left-color:var(--c)}
+.ac.ck-ac .r1{display:flex;align-items:center;gap:9px;min-width:0}
+.ac.ck-ac b{font-weight:500;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.ac.ck-ac em{font-style:normal;font-size:12px;font-weight:700;opacity:.45;white-space:nowrap;flex:none}
+.ac.ck-ac small{display:block;padding-left:17px;font-size:12px;opacity:.55;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px;border-radius:8px;font-size:13px;background:rgba(255,255,255,.07);display:inline-flex;align-items:center}
 .mini{all:unset;box-sizing:border-box;cursor:pointer;height:28px;padding:0 10px;border-radius:7px;font-size:12.5px;font-weight:600;background:rgba(255,255,255,.07);white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:4px;transition:background .14s ease,transform .12s ease}
 .mini:hover{background:rgba(255,255,255,.14)}
@@ -4027,17 +4031,24 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     if (cm) {
       if (!CK.byLabel.size) ckAsk();
       const p = cm[1].toLowerCase();
-      const all = [...CK.byLabel.values()].filter((m) => m && m.label);
-      const items = all.filter((m) => !p || m.label.toLowerCase().includes(p))
-        .sort((a, b) => (a.label.toLowerCase().startsWith(p) ? 0 : 1) - (b.label.toLowerCase().startsWith(p) ? 0 : 1) || a.label.localeCompare(b.label, 'ko'))
-        .slice(0, 8).map((m) => m.label);
+      // NovelAI 목록처럼 분류 순서대로 (분류 이름은 오른쪽에)
+      const seen = new Set(), all = [];
+      let tree = [];
+      try { tree = CK.list ? ckTree() : []; } catch (e) { tree = []; }
+      tree.forEach((c) => c.items.forEach((m) => { if (m && m.label && !seen.has(m.label)) { seen.add(m.label); all.push({ m, cat: c.label || '' }); } }));
+      CK.byLabel.forEach((m) => { if (m && m.label && !seen.has(m.label)) { seen.add(m.label); all.push({ m, cat: '' }); } });
+      const hit = (x) => !p || x.m.label.toLowerCase().includes(p);
+      const list = all.filter(hit);
+      if (p) list.sort((a, b) => (a.m.label.toLowerCase().startsWith(p) ? 0 : 1) - (b.m.label.toLowerCase().startsWith(p) ? 0 : 1));
+      const rows = list.slice(0, 60);
+      const items = rows.map((x) => x.m.label);
       if (!items.length) { cmAcClose(); return; }
       const len = cm[1].length + 1;
       Object.assign(CAC, { pe, node, start: r.startOffset - len, end: r.startOffset, items, sel: 0, mode: 'chunk' });
       let box = pe.parentElement.querySelector('.ac');
       if (!box) { box = document.createElement('div'); box.className = 'ac'; pe.parentElement.appendChild(box); }
       box.classList.add('ck-ac');
-      box.innerHTML = items.map((n, i) => { const m = macroOf(n) || {}; return `<button data-ac="${esc(n)}" class="${i === 0 ? 'on' : ''}" style="--c:${esc(m.color || '#888888')}"><i class="acd"></i><b>${esc(n)}</b></button>`; }).join('');
+      box.innerHTML = rows.map((x, i) => { const m = x.m; return `<button data-ac="${esc(m.label)}" class="${i === 0 ? 'on' : ''}" style="--c:${esc(m.color || '#888888')}"><span class="r1"><i class="acd"></i><b>${esc(m.label)}</b><em>${esc(x.cat)}</em></span><small>${esc(String(m.expansion || '').replace(/\s+/g, ' ').slice(0, 120))}</small></button>`; }).join('');
       acPlace(box, pe, r);
       return;
     }
@@ -4114,7 +4125,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
         CAC.sel = (CAC.sel + (e.key === 'ArrowDown' ? 1 : -1) + CAC.items.length) % CAC.items.length;
-        box.querySelectorAll('button').forEach((x, i) => x.classList.toggle('on', i === CAC.sel));
+        box.querySelectorAll('button').forEach((x, i) => { x.classList.toggle('on', i === CAC.sel); if (i === CAC.sel) x.scrollIntoView({ block: 'nearest' }); });
         return;
       }
       if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); cmAcPick(CAC.items[CAC.sel]); return; }
@@ -4311,9 +4322,13 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
 .ac button.on,.ac button:hover{background:rgba(255,255,255,.09)}
 .ac small{opacity:.55;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ac .acd{width:8px;height:8px;border-radius:50%;flex:none;align-self:center;background:var(--c)}
-.ac.ck-ac{right:auto;min-width:150px;max-width:calc(100% - 16px);max-height:252px;overflow-y:auto}
-.ac.ck-ac button{align-items:center;gap:8px;height:30px;padding:0 10px;box-sizing:border-box}
-.ac.ck-ac b{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ac.ck-ac{right:auto;width:min(420px,calc(100% - 16px));max-height:300px;overflow-y:auto;gap:2px;padding:6px;background:rgb(44,39,42);border-color:rgba(255,255,255,.12);scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
+.ac.ck-ac button{display:flex;flex-direction:column;align-items:stretch;gap:3px;padding:8px 12px 8px 14px;border-radius:7px;box-sizing:border-box;border-left:3px solid transparent;min-width:0}
+.ac.ck-ac button.on,.ac.ck-ac button:hover{background:color-mix(in srgb,var(--c) 16%,rgba(255,255,255,.04));border-left-color:var(--c)}
+.ac.ck-ac .r1{display:flex;align-items:center;gap:9px;min-width:0}
+.ac.ck-ac b{font-weight:500;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.ac.ck-ac em{font-style:normal;font-size:12px;font-weight:700;opacity:.45;white-space:nowrap;flex:none}
+.ac.ck-ac small{display:block;padding-left:17px;font-size:12px;opacity:.55;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 `;
   const bpIsTwo = (k) => !ucDetached() && (k === 'uc' ? LAY.ucTwo === true : LAY.bpTwo !== false);
   const bpBoxOf = (k) => { const s = visSide(); return s && s.querySelector(BP_CFGS[k].boxSel); };
