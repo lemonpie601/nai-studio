@@ -3177,7 +3177,7 @@ textarea:focus{border-color:rgba(245,243,194,.5)}
 .ac button.on,.ac button:hover{background:rgba(255,255,255,.09)}
 .ac small{opacity:.55;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ac .acd{width:8px;height:8px;border-radius:50%;flex:none;align-self:center;background:var(--c)}
-.ac.ck-ac{right:auto;width:min(420px,calc(100% - 16px));max-height:300px;overflow-y:auto;gap:2px;padding:6px;background:rgb(44,39,42);border-color:rgba(255,255,255,.12);scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
+.ac.ck-ac{right:auto;width:min(420px,calc(100vw - 16px));max-height:300px;overflow-y:auto;gap:2px;padding:6px;background:rgb(44,39,42);border-color:rgba(255,255,255,.12);scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
 .ac.ck-ac button{display:flex;flex-direction:column;align-items:stretch;gap:3px;padding:8px 12px 8px 14px;border-radius:7px;box-sizing:border-box;border-left:3px solid transparent;min-width:0}
 .ac.ck-ac button.on,.ac.ck-ac button:hover{background:color-mix(in srgb,var(--c) 16%,rgba(255,255,255,.04));border-left-color:var(--c)}
 .ac.ck-ac .r1{display:flex;align-items:center;gap:9px;min-width:0}
@@ -4069,23 +4069,20 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
   }
   // 목록을 커서 줄 바로 아래에 붙이고, 아래 공간이 모자라면 커서 줄 위로 띄움
   function acPlace(box, pe, range) {
-    const par = pe.parentElement, pr = par.getBoundingClientRect();
+    // 탭 · 칸 밖으로 나와도 되게 화면 기준(fixed)으로 띄움. 커서 줄 바로 아래, 화면 아래가 모자라면 위로
     let cr = null;
     try { const rr = range.cloneRange(); rr.collapse(true); cr = rr.getClientRects()[0] || rr.getBoundingClientRect(); } catch (e) { /* 커서 위치 모름 */ }
     if (!cr || (!cr.width && !cr.height && !cr.top)) cr = pe.getBoundingClientRect();
-    box.style.top = 'auto'; box.style.bottom = 'auto';
+    Object.assign(box.style, { position: 'fixed', right: 'auto', bottom: 'auto', top: '0px', left: '0px', zIndex: '2147483646' });
     const h = box.offsetHeight, w = box.offsetWidth;
-    // 화면(+ 스크롤 칸) 기준으로 아래 · 위 남은 공간
-    let clipB = innerHeight, clipT = 0;
-    for (let el = par.parentElement; el && el.nodeType === 1; el = el.parentElement || (el.getRootNode() && el.getRootNode().host)) {
-      const cs = getComputedStyle(el);
-      if (/(auto|scroll|hidden)/.test(cs.overflowY)) { const b = el.getBoundingClientRect(); clipB = Math.min(clipB, b.bottom); clipT = Math.max(clipT, b.top); break; }
-    }
-    const below = clipB - cr.bottom - 6, above = cr.top - clipT - 6;
-    if (below < h && above > below) box.style.bottom = (pr.bottom - cr.top + 4) + 'px';
-    else box.style.top = (cr.bottom - pr.top + 4) + 'px';
-    const left = Math.max(8, Math.min(cr.left - pr.left - 10, par.clientWidth - w - 8));
-    box.style.left = left + 'px';
+    const below = innerHeight - cr.bottom - 8, above = cr.top - 8;
+    let y = below < h && above > below ? cr.top - 4 - h : cr.bottom + 4;
+    y = Math.max(8, Math.min(innerHeight - h - 8, y));
+    const x = Math.max(8, Math.min(innerWidth - w - 8, cr.left - 10));
+    box.style.left = x + 'px'; box.style.top = y + 'px';
+    // 위쪽 요소에 transform 이 있으면 fixed 기준이 달라짐 → 실제 위치를 재서 차이만큼 보정
+    const got = box.getBoundingClientRect();
+    if (Math.abs(got.left - x) > 1 || Math.abs(got.top - y) > 1) { box.style.left = (2 * x - got.left) + 'px'; box.style.top = (2 * y - got.top) + 'px'; }
   }
   function cmAcClose() {
     if (CM.el) CM.el.querySelectorAll('.ac').forEach((x) => x.remove());
@@ -4322,7 +4319,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
 .ac button.on,.ac button:hover{background:rgba(255,255,255,.09)}
 .ac small{opacity:.55;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ac .acd{width:8px;height:8px;border-radius:50%;flex:none;align-self:center;background:var(--c)}
-.ac.ck-ac{right:auto;width:min(420px,calc(100% - 16px));max-height:300px;overflow-y:auto;gap:2px;padding:6px;background:rgb(44,39,42);border-color:rgba(255,255,255,.12);scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
+.ac.ck-ac{right:auto;width:min(420px,calc(100vw - 16px));max-height:300px;overflow-y:auto;gap:2px;padding:6px;background:rgb(44,39,42);border-color:rgba(255,255,255,.12);scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
 .ac.ck-ac button{display:flex;flex-direction:column;align-items:stretch;gap:3px;padding:8px 12px 8px 14px;border-radius:7px;box-sizing:border-box;border-left:3px solid transparent;min-width:0}
 .ac.ck-ac button.on,.ac.ck-ac button:hover{background:color-mix(in srgb,var(--c) 16%,rgba(255,255,255,.04));border-left-color:var(--c)}
 .ac.ck-ac .r1{display:flex;align-items:center;gap:9px;min-width:0}
