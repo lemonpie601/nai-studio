@@ -2839,8 +2839,19 @@ svg{flex:none;width:18px;height:18px}
     };
     if (!root) return '';
     const ps = root.querySelectorAll(':scope > p');
-    return (ps.length ? [...ps] : [root]).map(line).join('\n').replace(/​/g, '');
+    return macroRawToSrc((ps.length ? [...ps] : [root]).map(line).join('\n').replace(/​/g, ''));
   }
+  // NovelAI 가 칸을 막 그리는 중이면 청크가 칩 대신 '⌜macro:아이디⌟' 글자로 잠깐 보임 → 청크 이름(⟦이름⟧)으로 바꿔서 읽음
+  // (예전엔 이걸 다른 내용으로 보고 같은 캐릭터를 하나 더 만들었음)
+  function macroLabelById(id) {
+    if (!id) return '';
+    for (const m of CK.byLabel.values()) if (m && (m.macroId === id || m.id === id)) return m.label;
+    const chips = cmLib().chips || {};
+    for (const [lab, h] of Object.entries(chips)) if (h && h.indexOf(`data-macro-id="${id}"`) >= 0) return lab;
+    return '';
+  }
+  const macroRawToSrc = (txt) => String(txt || '').replace(/[⌜「]macro:([0-9a-fA-F-]{8,})[⌟」]?/g, (a, id) => { const l = macroLabelById(id); return l ? '⟦' + l + '⟧' : a; });
+  const macroRawRe = /[⌜「]macro:[0-9a-fA-F-]{8,}/;
   const srcPlain = (src) => String(src || '').replace(/⟦([^⟦⟧]+)⟧/g, (a, l) => (macroOf(l) ? l : a));
   function srcToHtml(src) {
     const L = cmLib();
@@ -3090,7 +3101,12 @@ svg{flex:none;width:18px;height:18px}
       const src = pmToSrc(clField(i + 1)), ucSrc = pmToSrc(clField(i + 1, true));
       const inp = card.firstElementChild && card.firstElementChild.querySelector('input');
       const nm = (inp && inp.value.trim()) || `캐릭터 ${i + 1}`;
-      const same = (x) => x && !used.has(x.id) && cmSrc(x).src === src && (cmSrc(x).ucSrc || '') === (ucSrc || '');
+      // 아직 '⌜macro:…⌟' 로만 보이는(덜 그려진) 칸이면 그 자리 '사용 중'을 그대로 둠
+      if (macroRawRe.test(src) || macroRawRe.test(ucSrc)) {
+        const k0 = L.chars.find((x) => x.id === L.active[next.length] && !used.has(x.id));
+        if (k0) { used.add(k0.id); next.push(k0.id); return; }
+      }
+      const same = (x) => x && !used.has(x.id) && macroRawToSrc(cmSrc(x).src) === src && macroRawToSrc(cmSrc(x).ucSrc || '') === (ucSrc || '');
       // 빈 칸(아직 그려지는 중이거나 방금 더한 칸)은 그 자리의 '사용 중' 캐릭터를 그대로 둠 → 아래에서 내용을 채움
       const keep = !src && !ucSrc ? L.chars.find((x) => x.id === L.active[next.length] && !used.has(x.id)) : null;
       if (keep) { needFill = true; used.add(keep.id); next.push(keep.id); return; }
@@ -3103,11 +3119,30 @@ svg{flex:none;width:18px;height:18px}
     if (rest.length) { next.push(...rest); needFill = true; }
     // 칸이 전부 꺼져 있는 등으로 하나도 못 맞췄으면 '사용 중'을 비우지 않음
     if (!next.length && L.active.length) return false;
-    const changed = created || next.join() !== L.active.join();
-    if (changed) { L.active = next.slice(0, MAX_CHARS); L.imported = true; clSave(); }
+    let changed = created || next.join() !== L.active.join();
+    if (changed) { L.active = next.slice(0, MAX_CHARS); L.imported = true; }
+    if (cmDedupe(L)) changed = true;
+    if (changed) clSave();
     if (created) toast(`NovelAI 캐릭터 칸 ${created}개를 목록에 새로 담았어요`, 'ok', 2600);
     if (needFill) setTimeout(() => { if (!CM.syncing) cmSync(); }, 600);
     return !!changed;
+  }
+  // 같은 캐릭터가 둘로 생긴 것 정리: '⌜macro:…⌟' 글자로 저장된 내용은 청크 이름으로 고치고,
+  // 이름 · 성별 · 내용 · 네거가 완전히 같은 캐릭터는 먼저 만든 쪽만 남김 ('사용 중'도 그쪽으로)
+  function cmDedupe(L) {
+    let ch = false;
+    L.chars.forEach((c) => {
+      ['src', 'ucSrc'].forEach((f) => { if (c[f] && macroRawRe.test(c[f])) { const v = macroRawToSrc(c[f]); if (v !== c[f]) { c[f] = v; ch = true; } } });
+    });
+    const key = (c) => [c.name || '', c.gender || 'Other', cmSrc(c).src || '', cmSrc(c).ucSrc || '', c.folder || ''].join('\u0001');
+    const first = new Map(), drop = new Map();
+    [...L.chars].sort((a, b) => (+a.t || 0) - (+b.t || 0)).forEach((c) => { const k = key(c); if (first.has(k)) drop.set(c.id, first.get(k).id); else first.set(k, c); });
+    if (drop.size) {
+      L.chars = L.chars.filter((c) => !drop.has(c.id));
+      L.active = [...new Set(L.active.map((id) => drop.get(id) || id))];
+      ch = true;
+    }
+    return ch;
   }
   // 처음: 목록에 '사용 중'이 없는데 NovelAI 에 캐릭터가 있으면 그대로 목록에 들여옴 (아무것도 잃지 않게)
   function cmImport() {
@@ -6265,12 +6300,13 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
   /* ---------- 새 기능 알림: 버전이 바뀐 뒤 처음 열면 한 번 토스트 ----------
    * 저장: chrome.storage.local 'seenVersion'. 다음 업데이트 때는 WHATS_NEW 의 버전 · 내용만 바꾸면 됨 */
   const WHATS_NEW = {
-    ver: '1.10.19',
+    ver: '1.10.21',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     // 짧게: 버전마다 눈에 띄는 것만 한두 줄 (자잘한 수정은 '그 밖에 N가지'로 묶음)
     notes: [
+      ['1.10.21', ['켜 둔 스크롤 줄이기는 업데이트해도 그대로 켜져 있어요', '같은 캐릭터가 목록에 하나 더 생기던 문제 수정 (이미 생긴 중복도 정리)']],
       ['1.10.19', ['캐릭터 · 청크 검색에서 한글이 낱자로 쪼개지던 문제 수정']],
       ['1.10.18', ['Usage Boost 추가 사용량(+100%) 표시', '@ 청크 목록 깜빡임 수정']],
       ['1.10.17', ['캐릭터 + 누르면 NovelAI 칸에도 바로 추가']],
