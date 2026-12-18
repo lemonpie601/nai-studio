@@ -6212,8 +6212,10 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
     let existing = !!prevSeen;
     if (!existing) { try { const d3 = await sget('settings'); existing = !!(d3 && d3.settings); } catch (e) { /* 모름 */ } }
     const sorry = existing && WHATS_NEW.sorry && (!prevSeen || verLt(prevSeen, WHATS_NEW.sorryUntil));
-    const groups = WHATS_NEW.notes.filter(([v]) => !prevSeen || verLt(prevSeen, v));
-    if (sorry || groups.length) whatsNewPopup(sorry, groups);
+    // 사과문은 자체 팝업으로, 바뀐 점은 토스트로 (팝업을 닫은 뒤에 뜸)
+    const msg = whatsNewMsg(prevSeen);
+    const showToast = () => { if (msg) toast(msg, 'info', 14000); };
+    if (sorry) whatsNewPopup(true, [], showToast); else showToast();
   }
   /* 업데이트 안내 팝업 (토스트 대신 자체 팝업): 사과문 + 버전별 바뀐 점. 닫기 · 바깥 · Esc 로 닫힘 */
   const WN_CSS = `:host{all:initial}
@@ -6235,7 +6237,7 @@ button{all:unset;cursor:pointer;padding:8px 18px;border-radius:9px;font-size:13.
 button:hover{filter:brightness(1.07)}
 button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 @media (prefers-reduced-motion:reduce){.ov,.bx{animation:none}}`;
-  function whatsNewPopup(sorry, groups) {
+  function whatsNewPopup(sorry, groups, onClose) {
     if (document.getElementById('nai-folio-whatsnew')) return;
     const host = document.createElement('div');
     host.id = 'nai-folio-whatsnew';
@@ -6245,11 +6247,11 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
     sr.adoptedStyleSheets = [sh];
     const icon = CG_SPRITE.replace('class="sp"', '');
     sr.innerHTML = `<div class="ov"><div class="bx" role="dialog" aria-modal="true" aria-label="NAI Folio 업데이트 안내">
-      <div class="hd">${icon}<div><b>NAI Folio ${esc(WHATS_NEW.ver)} 업데이트</b><small>바뀐 점을 알려 드려요</small></div></div>
+      <div class="hd">${icon}<div><b>NAI Folio ${esc(WHATS_NEW.ver)} 업데이트</b><small>${groups.length ? '바뀐 점을 알려 드려요' : '드릴 말씀이 있어요'}</small></div></div>
       <div class="bdy">${sorry ? `<div class="so">${esc(WHATS_NEW.sorry)}</div>` : ''}${groups.map(([v, items]) => `<div class="vg"><h4>${esc(v)}</h4><ul>${items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>`).join('')}</div>
       <div class="ft"><button type="button" data-x>확인</button></div></div></div>`;
     document.documentElement.appendChild(host);
-    const close = () => { host.remove(); removeEventListener('keydown', onKey, true); };
+    const close = () => { if (!host.isConnected) return; host.remove(); removeEventListener('keydown', onKey, true); if (onClose) setTimeout(onClose, 250); };
     const onKey = (e) => { if (e.key === 'Escape' || (e.key === 'Enter' && !editableRoot(e.composedPath()[0]))) { e.preventDefault(); e.stopPropagation(); close(); } };
     sr.querySelector('[data-x]').addEventListener('click', close);
     sr.querySelector('.ov').addEventListener('click', (e) => { if (e.target === e.currentTarget) close(); });
