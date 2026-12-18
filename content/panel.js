@@ -3141,6 +3141,7 @@ textarea:focus{border-color:rgba(245,243,194,.5)}
 .cat b{font-size:14.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cat .n{opacity:.6;font-size:13px;font-weight:600}
 .cks{display:flex;flex-wrap:wrap;gap:7px;padding:4px 2px 8px 16px}
+.cat,.cks{flex-shrink:0}
 .cks .none{opacity:.5;font-size:12.5px}
 .ck-wrap{display:inline-flex;align-items:stretch;border-radius:7px;overflow:hidden;background:color-mix(in srgb,var(--c) 22%,rgba(255,255,255,.04));border:1px solid color-mix(in srgb,var(--c) 60%,rgba(255,255,255,.15));transition:background .14s ease,transform .12s ease,border-color .14s ease}
 .ck-wrap:hover{background:color-mix(in srgb,var(--c) 34%,rgba(255,255,255,.08));border-color:color-mix(in srgb,var(--c) 80%,rgba(255,255,255,.25))}
@@ -3164,7 +3165,7 @@ textarea:focus{border-color:rgba(245,243,194,.5)}
 .ck{all:unset;cursor:pointer;height:32px;padding:0 12px;border-radius:7px;display:inline-flex;align-items:center;font-size:14px;font-weight:600;white-space:nowrap;background:color-mix(in srgb,var(--c) 22%,rgba(255,255,255,.04));border:1px solid color-mix(in srgb,var(--c) 60%,rgba(255,255,255,.15));transition:background .14s ease,transform .12s ease}
 .ck:hover{background:color-mix(in srgb,var(--c) 36%,rgba(255,255,255,.08))}
 .ck:active{transform:scale(.96)}
-.pick{display:flex;flex-direction:column;gap:6px;max-height:300px;overflow-y:auto;padding:8px;border-radius:10px;background:rgba(0,0,0,.2);border:1px solid rgba(255,255,255,.08);animation:nf-slide-dn .16s cubic-bezier(.22,1,.36,1)}
+.pick{display:flex;flex-direction:column;gap:6px;max-height:300px;overflow-y:auto;scrollbar-gutter:stable;padding:8px;border-radius:10px;background:rgba(0,0,0,.2);border:1px solid rgba(255,255,255,.08);animation:nf-slide-dn .16s cubic-bezier(.22,1,.36,1)}
 .pick .cat{height:36px}
 .pick .ck{height:28px;font-size:13px;padding:0 10px}
 .mini.on{background:rgba(245,243,194,.16)}
@@ -3175,6 +3176,7 @@ textarea:focus{border-color:rgba(245,243,194,.5)}
 .ac button{all:unset;cursor:pointer;display:flex;gap:8px;align-items:baseline;padding:6px 8px;border-radius:7px;font-size:13.5px}
 .ac button.on,.ac button:hover{background:rgba(255,255,255,.09)}
 .ac small{opacity:.55;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ac .acd{width:8px;height:8px;border-radius:50%;flex:none;align-self:center}
 select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px;border-radius:8px;font-size:13px;background:rgba(255,255,255,.07);display:inline-flex;align-items:center}
 .mini{all:unset;box-sizing:border-box;cursor:pointer;height:28px;padding:0 10px;border-radius:7px;font-size:12.5px;font-weight:600;background:rgba(255,255,255,.07);white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:4px;transition:background .14s ease,transform .12s ease}
 .mini:hover{background:rgba(255,255,255,.14)}
@@ -4013,10 +4015,31 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
   const CAC = { pe: null, node: null, start: 0, end: 0, items: [], sel: 0 };
   function cmAc(pe) {
     const sel = peSel(pe), tg = TG();
-    if (!tg || !sel || !sel.rangeCount) { cmAcClose(); return; }
+    if (!sel || !sel.rangeCount) { cmAcClose(); return; }
     const r = sel.getRangeAt(0), node = r.startContainer;
     if (node.nodeType !== 3 || !pe.contains(node)) { cmAcClose(); return; }
     const v = node.data.slice(0, r.startOffset);
+    // @ + 이름 → 청크 목록 (NovelAI 프롬프트 칸과 같은 동작). 치환어 기호를 @ 로 바꿔 둔 경우엔 치환어가 먼저
+    const cm = tg !== '@' && v.match(/(?:^|[\s,(\[{\u200b])@([^\s,@⟦⟧]*)$/u);
+    if (cm) {
+      if (!CK.byLabel.size) ckAsk();
+      const p = cm[1].toLowerCase();
+      const all = [...CK.byLabel.values()].filter((m) => m && m.label);
+      const items = all.filter((m) => !p || m.label.toLowerCase().includes(p))
+        .sort((a, b) => (a.label.toLowerCase().startsWith(p) ? 0 : 1) - (b.label.toLowerCase().startsWith(p) ? 0 : 1) || a.label.localeCompare(b.label, 'ko'))
+        .slice(0, 8).map((m) => m.label);
+      if (!items.length) { cmAcClose(); return; }
+      const len = cm[1].length + 1;
+      Object.assign(CAC, { pe, node, start: r.startOffset - len, end: r.startOffset, items, sel: 0, mode: 'chunk' });
+      let box = pe.parentElement.querySelector('.ac');
+      if (!box) { box = document.createElement('div'); box.className = 'ac'; pe.parentElement.appendChild(box); }
+      if (pe.dataset.bp === '1') { box.style.top = 'auto'; box.style.bottom = 'calc(100% + 4px)'; }
+      else { box.style.bottom = 'auto'; box.style.top = (pe.offsetTop + pe.offsetHeight + 4) + 'px'; }
+      box.innerHTML = items.map((n, i) => { const m = macroOf(n) || {}; return `<button data-ac="${esc(n)}" class="${i === 0 ? 'on' : ''}"><i class="acd" style="background:${esc(m.color || '#888888')}"></i><b>${esc(n)}</b><small>${esc(String(m.expansion || '').replace(/\s+/g, ' ').slice(0, 60))}</small></button>`; }).join('');
+      return;
+    }
+    CAC.mode = '';
+    if (!tg) { cmAcClose(); return; }
     const m = v.match(new RegExp(tg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([\\p{L}\\p{N}_\\-.]*)$', 'u'));
     if (!m) { cmAcClose(); return; }
     const p = m[1].toLowerCase();
@@ -4035,9 +4058,18 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     CAC.pe = null;
   }
   function cmAcPick(name) {
-    const { pe, node, start, end } = CAC;
+    const { pe, node, start, end, mode } = CAC;
     if (!pe || !node || !node.isConnected) { cmAcClose(); return; }
     cmAcClose();
+    if (mode === 'chunk') {
+      // '@이름' 을 지우고 그 자리에 청크 칩
+      pe.focus({ preventScroll: true });
+      const sel = peSel(pe), r = document.createRange();
+      r.setStart(node, Math.min(start, node.length)); r.setEnd(node, Math.min(end, node.length));
+      if (sel) { sel.removeAllRanges(); sel.addRange(r); }
+      peInsert(pe, peChip(name), false);
+      return;
+    }
     pe.focus({ preventScroll: true });
     const sel = peSel(pe), r = document.createRange();
     r.setStart(node, Math.min(start, node.length)); r.setEnd(node, Math.min(end, node.length));
@@ -4254,6 +4286,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
 .ac button{all:unset;cursor:pointer;display:flex;gap:8px;align-items:baseline;padding:6px 8px;border-radius:7px;font-size:13.5px}
 .ac button.on,.ac button:hover{background:rgba(255,255,255,.09)}
 .ac small{opacity:.55;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ac .acd{width:8px;height:8px;border-radius:50%;flex:none;align-self:center}
 `;
   const bpIsTwo = (k) => !ucDetached() && (k === 'uc' ? LAY.ucTwo === true : LAY.bpTwo !== false);
   const bpBoxOf = (k) => { const s = visSide(); return s && s.querySelector(BP_CFGS[k].boxSel); };
@@ -6055,7 +6088,7 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
     ver: '1.10.14',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
-    msg: '새 기능이 나왔어요 ✦ NAI Folio 1.10.14\n· 청크를 한 번 누르면 안에 든 내용을 볼 수 있어요\n· 편집칸에서 Ctrl+Z 되돌리기 · Ctrl+Y(Ctrl+Shift+Z) 다시 하기가 돼요 (칩 넣기 · 강조 · 청크 풀기도 되돌려져요)\n· 이제 기록에서 고른 예전 그림도 그대로 저장돼요 (Alt+S 포함)\n· 캐릭터 탭에서 청크를 두 번 누르면 풀려서 글자로 들어가요\n· 왼쪽 줄 스크롤 줄이기는 이제 기본 꺼짐 · 켜면 처음에 안내가 나와요\n· Undesired Content 를 따로 떼어 두면(Detach) 베이스 · 네거티브 모두 1칸으로, 네거티브는 바로 아래에 보여요 (다시 붙이기는 네거티브 옵션 줄에)',
+    msg: '새 기능이 나왔어요 ✦ NAI Folio 1.10.14\n· 청크를 한 번 누르면 안에 든 내용을 볼 수 있어요\n· 캐릭터 편집칸에서 @ 를 치면 청크 목록이 떠요\n· 편집칸에서 Ctrl+Z 되돌리기 · Ctrl+Y(Ctrl+Shift+Z) 다시 하기가 돼요 (칩 넣기 · 강조 · 청크 풀기도 되돌려져요)\n· 이제 기록에서 고른 예전 그림도 그대로 저장돼요 (Alt+S 포함)\n· 캐릭터 탭에서 청크를 두 번 누르면 풀려서 글자로 들어가요\n· 왼쪽 줄 스크롤 줄이기는 이제 기본 꺼짐 · 켜면 처음에 안내가 나와요\n· Undesired Content 를 따로 떼어 두면(Detach) 베이스 · 네거티브 모두 1칸으로, 네거티브는 바로 아래에 보여요 (다시 붙이기는 네거티브 옵션 줄에)',
   };
   let prevSeen = '';
   const verLt = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; };
