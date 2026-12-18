@@ -533,8 +533,9 @@
   document.addEventListener('focusin', live(hlSchedule), true);
   document.addEventListener('focusout', () => setTimeout(updateBadge, 0), true);
   window.addEventListener('resize', live(hlSchedule));
-  window.addEventListener('scroll', () => { if (badge && !badge.hidden) updateBadge(); }, true);
-  setInterval(live(() => { if (!document.hidden && hlStale()) refreshHighlights(); }), 2000); // NovelAI 가 칸 내용을 직접 바꿨을 때 대비
+  let badgeRaf = 0;
+  window.addEventListener('scroll', () => { if (!badge || badge.hidden || badgeRaf) return; badgeRaf = requestAnimationFrame(() => { badgeRaf = 0; updateBadge(); }); }, true);
+  setInterval(live(() => { if (!document.hidden && !document.querySelector(':focus-within > .ProseMirror:focus') && hlStale()) refreshHighlights(); }), 4000); // NovelAI 가 칸 내용을 직접 바꿨을 때 대비 (입력 중엔 input 이벤트가 대신 맡음)
 
   /* ---------- 생성 버튼을 누르는 순간: 칸에서 잠깐 펼쳤다가 되돌림 ----------
      NovelAI 요청 형식이 바뀌어도(V5 등) 칸 내용을 그대로 읽어 가니 확실하게 펼쳐짐 */
@@ -1699,6 +1700,22 @@
       if (wantRows.size) main.querySelectorAll('.nf-bp-splitbtn').forEach((b) => b.remove());
     });
   }
+  // 스크롤 줄이기를 끄면 캐릭터 프롬프트가 NovelAI 원래 칸에 있도록: 칸이 비어 있으면 목록의 '사용 중' 캐릭터로 채움
+  let nativeBackTried = false;
+  async function nativeCharsBack() {
+    try {
+      await clLoad();
+      if (S.compactUI !== false || !location.pathname.startsWith('/image')) return;
+      const box = clBox();
+      if (!box || CM.syncing) return;
+      const L = cmLib();
+      // 한 번 NovelAI 칸으로 돌려준 뒤엔(released) 다시 채우지 않음 — 스크롤 줄이기를 끈 채 직접 지운 칸이 되살아나지 않게
+      if (L.released || !L.active.length) return;
+      if (!cardsOf(box).length) await cmSyncNow(true);
+      L.released = true;
+      clSave();
+    } catch (e) { /* NovelAI 화면이 아직 준비 안 됨 */ }
+  }
   function applyCompact() {
     let st = document.getElementById('nai-folio-compact');
     const on = S.compactUI !== false && isActive();
@@ -1707,8 +1724,10 @@
       if (st) st.remove();
       if (grip) grip.style.display = 'none';
       clearCharTabs();
+      if (isActive() && !nativeBackTried) { nativeBackTried = true; nativeCharsBack(); }
       return;
     }
+    nativeBackTried = false;
     if (!st) { st = document.createElement('style'); st.id = 'nai-folio-compact'; (document.head || document.documentElement).appendChild(st); }
     if (st.textContent !== COMPACT_CSS) st.textContent = COMPACT_CSS;
     document.querySelectorAll('.image-gen-character-prompts-header').forEach((h) => {
@@ -1884,14 +1903,21 @@
     try { const d = await sget('charLib'); if (d && d.charLib) CL.lib = Object.assign({ folders: [], chars: [] }, d.charLib); } catch (e) { /* 처음 */ }
     CL.loaded = true;
   }
-  const clSave = () => sset({ charLib: CL.lib }).catch(() => toast('캐릭터 목록을 저장하지 못했어요', 'err'));
+  const clSave = () => { CL.selfJson = JSON.stringify(CL.lib); return sset({ charLib: CL.lib }).catch(() => toast('캐릭터 목록을 저장하지 못했어요', 'err')); };
   // 다른 탭(또는 스튜디오)에서 목록이 바뀌면 따라감
   try {
     chrome.storage.onChanged.addListener((ch, area) => {
       if (area !== 'local' || !isAlive()) return;
       if (ch.charLib) {
         const nv = ch.charLib.newValue || {};
-        if (JSON.stringify(nv) !== JSON.stringify(CL.lib)) {
+        const nj = JSON.stringify(nv);
+        if (nj === CL.selfJson) { /* 이 탭이 방금 저장한 것 — 비교 생략 */ }
+        else if (nj !== JSON.stringify(CL.lib)) {
+          // 이 탭에서 아직 저장 안 된(입력 중인) 캐릭터는 지키고 합침 — 예전엔 다른 탭 저장이 오면 마지막 입력이 사라졌음
+          if (CM.dirty && (CM.dirty.size || CM.saveT)) {
+            const keep = new Map(CL.lib.chars.filter((c) => CM.dirty.has(c.id) || CM.saveT).map((c) => [c.id, c]));
+            nv.chars = (nv.chars || []).map((c) => { const k = keep.get(c.id); return k && (+k.t || 0) >= (+c.t || 0) ? k : c; });
+          }
           CL.lib = Object.assign({ folders: [], chars: [] }, nv);
           if (CL.el) clRender();
           if (CM.el && !(CM.sr.activeElement) && !CM.dirty.size && !CM.writing && !CM.syncing) cmRender();
@@ -2933,7 +2959,7 @@ svg{flex:none;width:18px;height:18px}
   }
   function htmlToSrc(html) { const d = document.createElement('div'); d.innerHTML = html || ''; return pmToSrc(d); }
   const cmSrc = (c) => { if (c.src == null) c.src = c.html ? htmlToSrc(c.html) : (c.text || ''); if (c.ucSrc == null) c.ucSrc = c.ucHtml ? htmlToSrc(c.ucHtml) : (c.ucText || ''); return c; };
-  const cmSaveSoon = () => { clearTimeout(CM.saveT); CM.saveT = setTimeout(() => clSave(), 400); };
+  const cmSaveSoon = () => { clearTimeout(CM.saveT); CM.saveT = setTimeout(() => { CM.saveT = 0; clSave(); }, 700); };
 
   // ----- NovelAI 칸 맞추기 -----
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -3040,6 +3066,29 @@ svg{flex:none;width:18px;height:18px}
       cmBadge();
       setTimeout(applyCompact, 60);
     }
+  }
+  // NovelAI 칸이 진짜 내용: 칸마다 목록의 같은 내용 캐릭터를 찾아 '사용 중'으로 맞추고, 없으면 새로 만들어 넣음
+  // (NovelAI 칸이 하나도 없을 때만 목록 쪽 '사용 중'으로 칸을 다시 만듦)
+  function cmAdoptNative(box) {
+    const L = cmLib();
+    const cards = box ? cardsOf(box) : [];
+    if (!cards.length) return false;
+    const used = new Set(), next = [];
+    let created = 0;
+    cards.forEach((card, i) => {
+      if (ctBtn(card, 'small_cross')) return; // 꺼 둔 칸은 '사용 중'에서 뺌 (cmImport 와 같은 규칙)
+      const src = pmToSrc(clField(i + 1)), ucSrc = pmToSrc(clField(i + 1, true));
+      const inp = card.firstElementChild && card.firstElementChild.querySelector('input');
+      const nm = (inp && inp.value.trim()) || `캐릭터 ${i + 1}`;
+      const same = (x) => x && !used.has(x.id) && cmSrc(x).src === src && (cmSrc(x).ucSrc || '') === (ucSrc || '');
+      let c = L.chars.find((x) => x.id === L.active[next.length] && same(x)) || L.chars.find((x) => same(x) && x.name === nm) || L.chars.find(same);
+      if (!c) { c = { id: clId(), folder: '', name: nm, gender: charGender(card), src, ucSrc, t: Date.now() }; L.chars.push(c); created++; }
+      used.add(c.id); next.push(c.id);
+    });
+    const changed = created || next.join() !== L.active.join();
+    if (changed) { L.active = next; L.imported = true; clSave(); }
+    if (created) toast(`NovelAI 캐릭터 칸 ${created}개를 목록에 새로 담았어요`, 'ok', 2600);
+    return !!changed;
   }
   // 처음: 목록에 '사용 중'이 없는데 NovelAI 에 캐릭터가 있으면 그대로 목록에 들여옴 (아무것도 잃지 않게)
   function cmImport() {
@@ -3953,6 +4002,10 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     if (!st || !st.host || !st.host.isConnected || st.dirty) return;
     const pm = bpPmOf(st.cfg.k);
     if (!pm) return;
+    // NovelAI 칸 · 2칸 내용이 그대로면 무거운 강조 분석을 건너뜀
+    const sig = pm.innerHTML.length + ':' + pm.innerHTML + '|' + st.p1 + '\u0001' + st.p2;
+    if (st._mirSig === sig && st.pe && st.pe.every((p) => !p || p.isConnected)) return;
+    st._mirSig = sig;
     const { src: pmSrc, units } = pmExtractUnits(pm);
     const combined = bpJoin(st.p1, st.p2);
     if (pmSrc !== combined) return;
@@ -4257,27 +4310,16 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     if (!box) return;
     if (!CL.loaded) { if (!cmLoading) { cmLoading = true; clLoad().then(() => { cmLoading = false; applyCompact(); }); } return; }
     if (!CM.host) { cmBuild(); cmImport(); ckAsk(); }
-    // 켜져 있는 NovelAI 칸인데 목록에서 '사용 중'이 아니면 맞춰 줌 (한 번만, 사용 중이 비어 있을 때)
+    // 처음 붙을 때: NovelAI 칸에 이미 있는 내용이 목록과 다르면 덮어쓰지 않고 목록으로 들여옴 (스크롤 줄이기를 켜는 순간 캐릭터 프롬프트가 사라지던 문제)
     if (!CM.adopted && !CM.syncing) {
       CM.adopted = true;
-      const L0 = cmLib();
-      if (!L0.active.length) {
-        cardsOf(box).forEach((card, i) => {
-          if (ctBtn(card, 'small_cross')) return;
-          const src = pmToSrc(clField(i + 1));
-          const inp = card.firstElementChild && card.firstElementChild.querySelector('input');
-          const nm = (inp && inp.value.trim()) || `캐릭터 ${i + 1}`;
-          const free = L0.chars.filter((x) => !L0.active.includes(x.id) && cmSrc(x).src === src);
-          const c = free.find((x) => x.name === nm) || free[0];
-          if (c) L0.active.push(c.id);
-        });
-        if (L0.active.length) { clSave(); CM.el.innerHTML = ''; }
-      }
+      if (cmAdoptNative(box)) CM.el.innerHTML = '';
+      if (cmLib().released) { cmLib().released = false; clSave(); }
     }
     if (CM.host.parentElement !== box) { box.appendChild(CM.host); cmRender(); }
     else if (!CM.el.childElementCount) cmRender();
     else cmTop();
-    if (!CM.loadSynced && cmLib().active.length) { CM.loadSynced = true; setTimeout(() => { if (!CM.syncing) cmSync(); }, 900); }
+    if (!CM.loadSynced && cmLib().active.length) { CM.loadSynced = true; setTimeout(() => { if (!CM.syncing && !cardsOf(clBox() || document.createElement('div')).length) cmSync(); }, 900); }
     // 화면 위 칩을 계속 모아 둠 (새 칩을 목록에서 쓸 수 있게)
     const L = cmLib(), n0 = Object.keys(L.chips).length;
     box.parentElement.querySelectorAll('.macro-node[data-macro-label]').forEach((c) => { const l = c.getAttribute('data-macro-label'); if (l && !L.chips[l]) L.chips[l] = c.outerHTML; });
@@ -4648,9 +4690,8 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     bpMirrorNativeWeights(st);
   }
   function bpMount() {
-    bpMountOne(BPS.bp);
+    bpMountOne(BPS.bp); // 안에서 강조 맞추기까지 함
     bpMountOne(BPS.uc);
-    peRefreshHighlights();
   }
   function bpUnmount(keepBtn) {
     bpUnmountOne(BPS.bp, keepBtn);
@@ -4773,9 +4814,29 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     openSaveSheet(it);
   }
   // 화면이 바뀔 때마다 (너무 자주는 말고) 다시 붙이기
-  let barTimer = 0;
-  new MutationObserver(() => {
-    if (barTimer || !isActive()) return;
+  let barTimer = 0, pmPullT = 0;
+  const OWN_UI = '#nai-studio-host,[id^="nai-folio"],.nf-ctabs,.nf-dock,.nf-acc,.nf-stabs,.nf-backdrop,.nf-bp-modewrap,.nais-save,.nf-ucre';
+  // 바뀐 곳이 전부 글자 칸(ProseMirror) 안이거나 확장 자체 화면이면 레이아웃 전체를 다시 돌리지 않음 (입력 · 생성 중 버벅임 줄이기)
+  const mutRelevant = (ms) => {
+    let pmOnly = true;
+    for (const m of ms) {
+      const t = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+      if (!t || !t.closest) continue;
+      if (t.closest(OWN_UI)) continue;
+      if (t.closest('.ProseMirror')) continue;
+      pmOnly = false;
+      break;
+    }
+    return pmOnly ? 'pm' : 'all';
+  };
+  new MutationObserver((ms) => {
+    if (!isActive()) return;
+    if (mutRelevant(ms) === 'pm') {
+      // 글자만 바뀜 → 2칸 편집칸만 NovelAI 쪽 바뀐 내용을 따라가게 (기록 불러오기 · 주사위 등)
+      if (!pmPullT && S.compactUI !== false && typeof BPS !== 'undefined') pmPullT = setTimeout(() => { pmPullT = 0; for (const st of Object.values(BPS)) if (st.host && st.host.isConnected && !st.dirty) bpPullOne(st); }, 250);
+      return;
+    }
+    if (barTimer) return;
     barTimer = setTimeout(() => {
       barTimer = 0;
       if (!document.body) return;
@@ -6158,11 +6219,19 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
   /* ---------- 새 기능 알림: 버전이 바뀐 뒤 처음 열면 한 번 토스트 ----------
    * 저장: chrome.storage.local 'seenVersion'. 다음 업데이트 때는 WHATS_NEW 의 버전 · 내용만 바꾸면 됨 */
   const WHATS_NEW = {
-    ver: '1.10.15',
+    ver: '1.10.16',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     notes: [
+      ['1.10.16', [
+        '스크롤 줄이기를 켤 때 NovelAI 캐릭터 칸 내용이 목록 내용으로 덮여 사라지던 문제 수정 (칸 내용을 목록에 들여옴)',
+        '스크롤 줄이기를 끄면 캐릭터 프롬프트가 NovelAI 원래 칸으로 돌아와요',
+        '여러 탭에서 캐릭터를 고칠 때 입력 중이던 내용이 사라지던 문제 수정',
+        '캐릭터 목록 파일: 양쪽에서 고쳤으면 합치고, 망가진 파일은 덮어쓰지 않고, 덮기 전 .bak 를 남겨요',
+        '그림 여러 장을 동시에 저장할 때 서로 덮어쓰거나 두 번 저장되던 문제 수정',
+        '입력 · 생성 중 버벅임 줄이기 (글자만 바뀔 땐 화면 전체를 다시 계산하지 않음)',
+      ]],
       ['1.10.15', [
         '이름 입력 · 지우기 확인 창이 브라우저 기본 창 대신 NAI Folio 자체 팝업으로 떠요',
         '캐릭터 목록이 폴더의 _백업/캐릭터_목록.json 에도 저장돼요 (다른 컴퓨터 · 브라우저에서 같은 폴더를 연결하면 이어서 써요)',
