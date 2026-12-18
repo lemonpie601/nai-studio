@@ -1301,11 +1301,11 @@
     hold();
     setTimeout(() => { applyCompact(); hold(); }, 120);
   }
-  function renameChar(box, i) {
+  async function renameChar(box, i) {
     const card = cardsOf(box)[i];
     const inp = card && card.firstElementChild && card.firstElementChild.querySelector('input');
     if (!inp) return;
-    const v = prompt('캐릭터 이름 (비우면 기본 이름)', inp.value);
+    const v = await uiPrompt('캐릭터 이름 (비우면 기본 이름)', inp.value);
     if (v == null) return;
     // React 가 관리하는 입력칸이라 값을 넣고 input 이벤트를 보내야 반영됨
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(inp, v.trim());
@@ -1737,7 +1737,7 @@
     if (!gripDrag) placeGrip();
   }
   // 접힌 칸 머리를 누르면 펼치기 · 접기
-  document.addEventListener('click', (e) => {
+  document.addEventListener('click', async (e) => {
     if (!isActive() || S.compactUI === false) return;
     if (!(e.target.closest && e.target.closest('.nf-gmenu, [data-cadd]'))) document.querySelectorAll('.nf-gmenu').forEach((m) => m.remove());
     const ptabEl = e.target.closest && e.target.closest('[data-nf-ptab]');
@@ -1842,7 +1842,7 @@
         const b = ctBtn(c, tab.dataset.cact);
         if (tab.dataset.cact === 'trash') {
           const nm = (tab.closest('.nf-ctabs').querySelector('.nf-ctl .on .nf-cn') || {}).textContent || '이 캐릭터';
-          if (!confirm(`${nm}를 지울까요? 프롬프트도 같이 지워져요.`)) return;
+          if (!await uiConfirm(`${nm}를 지울까요? 프롬프트도 같이 지워져요.`)) return;
           ctSel = Math.max(0, ctSel - 1);
         } else if (tab.dataset.cact === 'arrow_up') ctSel = Math.max(0, ctSel - 1);
         else if (tab.dataset.cact === 'arrow_down') ctSel = ctSel + 1;
@@ -2025,7 +2025,7 @@
     if (!text.trim()) { toast('고른 캐릭터 프롬프트가 비어 있어요', 'info'); return; }
     const inp = card.firstElementChild && card.firstElementChild.querySelector('input');
     const def = (inp && inp.value.trim()) || text.replace(/\s+/g, ' ').slice(0, 20);
-    const name = prompt('목록에 저장할 이름', def);
+    const name = await uiPrompt('목록에 저장할 이름', def);
     if (name == null) return;
     CL.lib.chars.push({ id: clId(), folder: CL.cur || '', name: name.trim() || def, gender: charGender(card), html: pmHtml(pm), text, ucHtml: pmHtml(uc), ucText: pmText(uc), t: Date.now() });
     if (CL.cur) CL.open[CL.cur] = true;
@@ -2049,7 +2049,7 @@
       } else {
         i = clCurIndex();
         if (i < 0) { toast('바꿀 캐릭터 칸이 없어요. 새로 넣기를 써 주세요', 'info'); return; }
-        if (!confirm(`지금 고른 캐릭터 칸 내용을 '${c.name}'(으)로 바꿀까요?`)) return;
+        if (!await uiConfirm(`지금 고른 캐릭터 칸 내용을 '${c.name}'(으)로 바꿀까요?`)) return;
       }
       const ok1 = clWrite(clField(i + 1), c.html, c.text);
       const ok2 = clWrite(clField(i + 1, true), c.ucHtml, c.ucText);
@@ -2220,7 +2220,7 @@ svg{flex:none;width:18px;height:18px}
     if (a === 'close') clClose();
     else if (a === 'savecur') clSaveCurrent();
     else if (a === 'newf') {
-      const n = prompt('새 폴더 이름');
+      const n = await uiPrompt('새 폴더 이름');
       if (!n || !n.trim()) return;
       const f = { id: clId(), name: n.trim() };
       CL.lib.folders.push(f);
@@ -2235,7 +2235,7 @@ svg{flex:none;width:18px;height:18px}
     } else if (a === 'renf' && fd) {
       e.stopPropagation();
       const f = CL.lib.folders.find((x) => x.id === fd.dataset.fid);
-      const n = f && prompt('폴더 이름', f.name);
+      const n = f && await uiPrompt('폴더 이름', f.name);
       if (!n || !n.trim()) return;
       f.name = n.trim(); await clSave(); clRender();
     } else if (a === 'delf' && fd) {
@@ -2243,7 +2243,7 @@ svg{flex:none;width:18px;height:18px}
       const f = CL.lib.folders.find((x) => x.id === fd.dataset.fid);
       if (!f) return;
       const n = CL.lib.chars.filter((x) => x.folder === f.id).length;
-      if (!confirm(`'${f.name}' 폴더를 지울까요?${n ? ` 안의 캐릭터 ${n}개는 미분류로 옮겨져요.` : ''}`)) return;
+      if (!await uiConfirm(`'${f.name}' 폴더를 지울까요?${n ? ` 안의 캐릭터 ${n}개는 미분류로 옮겨져요.` : ''}`)) return;
       CL.lib.chars.forEach((x) => { if (x.folder === f.id) x.folder = ''; });
       CL.lib.folders = CL.lib.folders.filter((x) => x.id !== f.id);
       if (CL.cur === f.id) CL.cur = '';
@@ -2254,17 +2254,17 @@ svg{flex:none;width:18px;height:18px}
       ch.classList.toggle('open', CL.open['c:' + id]);
     } else if ((a === 'add' || a === 'replace') && c) { e.stopPropagation(); clApply(id, a); }
     else if (a === 'rename' && c) {
-      const n = prompt('캐릭터 이름', c.name);
+      const n = await uiPrompt('캐릭터 이름', c.name);
       if (!n || !n.trim()) return;
       c.name = n.trim(); await clSave(); clRender();
     } else if (a === 'delc' && c) {
-      if (!confirm(`'${c.name}'를 목록에서 지울까요? (NovelAI 칸은 그대로예요)`)) return;
+      if (!await uiConfirm(`'${c.name}'를 목록에서 지울까요? (NovelAI 칸은 그대로예요)`)) return;
       CL.lib.chars = CL.lib.chars.filter((x) => x.id !== id);
       await clSave(); clRender();
     } else if (a === 'overwrite' && c) {
       const i = clCurIndex();
       if (i < 0) { toast('NovelAI 에 캐릭터 칸이 없어요', 'info'); return; }
-      if (!confirm(`'${c.name}'를 지금 고른 NovelAI 캐릭터 칸 내용으로 덮어쓸까요?`)) return;
+      if (!await uiConfirm(`'${c.name}'를 지금 고른 NovelAI 캐릭터 칸 내용으로 덮어쓸까요?`)) return;
       const pm = clField(i + 1), uc = clField(i + 1, true);
       Object.assign(c, { html: pmHtml(pm), text: pmText(pm), ucHtml: pmHtml(uc), ucText: pmText(uc), t: Date.now() });
       await clSave(); clRender(); toast('덮어썼어요', 'ok', 1400);
@@ -2684,7 +2684,7 @@ svg{flex:none;width:18px;height:18px}
       else if (a === 'ckcancel') { CK.form = null; ckRender(true); }
       else if (a === 'cksave') { ckSaveForm(); }
       else if (a === 'ckdel' && CK.form && CK.form.isCustom) {
-        if (!confirm(`'${CK.form.label}' 청크를 지울까요?`)) return;
+        if (!await uiConfirm(`'${CK.form.label}' 청크를 지울까요?`)) return;
         CK.store.custom = CK.store.custom.filter((x) => String(x.id) !== String(CK.form.id));
         CK.form = null;
         await ckStoreSave();
@@ -2720,7 +2720,7 @@ svg{flex:none;width:18px;height:18px}
     el.addEventListener('change', async (e) => {
       if (e.target.dataset.ckf === 'cat' && CK.form) {
         if (e.target.value === '__new__') {
-          const nm = prompt('새 분류 이름');
+          const nm = await uiPrompt('새 분류 이름');
           if (!nm || !nm.trim()) { e.target.value = CK.form.cat || '_'; return; }
           const cid = 'nf_cat_' + clId();
           CK.store.cats.push({ id: cid, label: nm.trim(), color: CK.form.color || CK_COLORS[5] });
@@ -3415,7 +3415,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       const nm = CM.el.querySelector('.ch.open input.nm');
       if (nm) { nm.closest('.ch').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); nm.focus({ preventScroll: true }); nm.select(); }
     } else if (a === 'newf') {
-      const n = prompt('새 폴더 이름');
+      const n = await uiPrompt('새 폴더 이름');
       if (!n || !n.trim()) return;
       const f = { id: clId(), name: n.trim() };
       L.folders.push(f); CM.open[f.id] = true; CM.cur = f.id;
@@ -3432,7 +3432,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     } else if (a === 'renf') {
       e.stopPropagation();
       const f = L.folders.find((x) => x.id === b.closest('.fd').dataset.fid);
-      const n = f && prompt('폴더 이름', f.name);
+      const n = f && await uiPrompt('폴더 이름', f.name);
       if (!n || !n.trim()) return;
       f.name = n.trim(); clSave(); cmRender();
     } else if (a === 'delf') {
@@ -3440,7 +3440,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       const f = L.folders.find((x) => x.id === b.closest('.fd').dataset.fid);
       if (!f) return;
       const n = L.chars.filter((x) => x.folder === f.id).length;
-      if (!confirm(`'${f.name}' 폴더를 지울까요?${n ? ` 안의 캐릭터 ${n}개는 미분류로 옮겨져요.` : ''}`)) return;
+      if (!await uiConfirm(`'${f.name}' 폴더를 지울까요?${n ? ` 안의 캐릭터 ${n}개는 미분류로 옮겨져요.` : ''}`)) return;
       L.chars.forEach((x) => { if (x.folder === f.id) x.folder = ''; });
       L.folders = L.folders.filter((x) => x.id !== f.id);
       clSave(); cmRender();
@@ -3450,7 +3450,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       L.chars.push(d); CM.edit = d.id + ':f';
       clSave(); cmRender();
     } else if (a === 'delc' && c) {
-      if (!confirm(`'${c.name}'를 목록에서 지울까요?${L.active.includes(c.id) ? ' NovelAI 캐릭터 칸에서도 빠져요.' : ''}`)) return;
+      if (!await uiConfirm(`'${c.name}'를 목록에서 지울까요?${L.active.includes(c.id) ? ' NovelAI 캐릭터 칸에서도 빠져요.' : ''}`)) return;
       const was = L.active.includes(c.id);
       L.chars = L.chars.filter((x) => x.id !== c.id);
       L.active = L.active.filter((x) => x !== c.id);
@@ -5649,7 +5649,7 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
       if (act === 'save') {
         const name = cleanSnipName(SN.name);
         if (!name || !SN.text.trim()) { toast('이름과 내용을 둘 다 적어 주세요', 'info'); return; }
-        if (!SN.editing && snippets[name] != null && !confirm(`${TG()}${name} 이(가) 이미 있어요. 덮어쓸까요?`)) return;
+        if (!SN.editing && snippets[name] != null && !await uiConfirm(`${TG()}${name} 이(가) 이미 있어요. 덮어쓸까요?`)) return;
         const next = Object.assign({}, snippets);
         if (SN.editing && SN.editing !== name) delete next[SN.editing];
         next[name] = SN.text.trim();
@@ -5669,7 +5669,7 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
         if (!names.length) { toast('프롬프트 칸에 NovelAI 청크가 없어요', 'info'); return; }
         const next = Object.assign({}, snippets);
         const conflicts = names.filter((n) => n in next && next[n] !== found[n]);
-        const overwrite = conflicts.length ? confirm(`이름이 같은 치환어 ${conflicts.length}개(${conflicts.map((n) => TG() + n).join(' ')})를 청크 내용으로 바꿀까요?`) : false;
+        const overwrite = conflicts.length ? await uiConfirm(`이름이 같은 치환어 ${conflicts.length}개(${conflicts.map((n) => TG() + n).join(' ')})를 청크 내용으로 바꿀까요?`) : false;
         let added = 0, updated = 0, same = 0;
         for (const n of names) {
           if (!(n in next)) { next[n] = found[n]; added++; }
@@ -5689,7 +5689,7 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
         renderSnip();
       } else if (act === 'edit') { SN.editing = n; SN.name = n; SN.text = snippets[n] || ''; renderSnip(); bd.scrollTop = 0; }
       else if (act === 'del') {
-        if (!confirm(`${TG()}${n} 을(를) 지울까요?`)) return;
+        if (!await uiConfirm(`${TG()}${n} 을(를) 지울까요?`)) return;
         const next = Object.assign({}, snippets);
         delete next[n];
         await saveSnippets(next);
@@ -6161,6 +6161,7 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     notes: [
       ['1.10.15', [
+        '이름 입력 · 지우기 확인 창이 브라우저 기본 창 대신 NAI Folio 자체 팝업으로 떠요',
         '캐릭터 목록이 폴더의 _백업/캐릭터_목록.json 에도 저장돼요 (다른 컴퓨터 · 브라우저에서 같은 폴더를 연결하면 이어서 써요)',
         '프롬프트 2칸: Prompt · Undesired Content 2칸이 겹쳐 보이던 문제 수정',
         '프롬프트 2칸: 2칸을 골라도 1칸으로만 보이던 문제 수정 (NovelAI 칸 이름이 Prompt 일 때)',
@@ -6212,52 +6213,64 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
     let existing = !!prevSeen;
     if (!existing) { try { const d3 = await sget('settings'); existing = !!(d3 && d3.settings); } catch (e) { /* 모름 */ } }
     const sorry = existing && WHATS_NEW.sorry && (!prevSeen || verLt(prevSeen, WHATS_NEW.sorryUntil));
-    // 사과문은 자체 팝업으로, 바뀐 점은 토스트로 (팝업을 닫은 뒤에 뜸)
     const msg = whatsNewMsg(prevSeen);
-    const showToast = () => { if (msg) toast(msg, 'info', 14000); };
-    if (sorry) whatsNewPopup(true, [], showToast); else showToast();
+    if (sorry) toast(WHATS_NEW.sorry, 'info', 9000);
+    if (msg) setTimeout(() => toast(msg, 'info', 14000), sorry ? 900 : 0);
   }
-  /* 업데이트 안내 팝업 (토스트 대신 자체 팝업): 사과문 + 버전별 바뀐 점. 닫기 · 바깥 · Esc 로 닫힘 */
-  const WN_CSS = `:host{all:initial}
-.ov{position:fixed;inset:0;z-index:2147483646;display:grid;place-items:center;background:rgba(10,8,12,.55);font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;animation:fd .16s ease-out}
+
+  /* ---------- 자체 팝업 (브라우저 기본 prompt / confirm 대신) ----------
+   * uiPrompt(문구, 기본값) → 입력한 글자 또는 null(취소) · uiConfirm(문구) → true / false
+   * Enter = 확인, Esc · 바깥 누르기 = 취소. NovelAI 단축키로 새지 않게 키 입력은 팝업 안에서 멈춤 */
+  const DLG_CSS = `:host{all:initial}
+.ov{position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;background:rgba(10,8,12,.5);font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;animation:fd .12s ease-out}
 @keyframes fd{from{opacity:0}}
-.bx{width:min(440px,calc(100vw - 32px));max-height:min(620px,calc(100vh - 48px));display:flex;flex-direction:column;background:#211d24;color:#f3eee6;border:1px solid rgba(233,196,106,.35);border-radius:16px;box-shadow:0 18px 50px rgba(0,0,0,.5);animation:pp .2s cubic-bezier(.2,.8,.2,1)}
-@keyframes pp{from{opacity:0;transform:translateY(8px) scale(.98)}}
-.hd{display:flex;align-items:center;gap:10px;padding:16px 18px 10px}
-.hd svg{width:40px;height:40px;flex:none}
-.hd b{font-size:16px}.hd small{display:block;font-size:12px;opacity:.55;margin-top:2px}
-.bdy{overflow-y:auto;padding:2px 18px 6px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent}
-.so{margin:4px 0 12px;padding:11px 13px;border-radius:11px;background:rgba(242,160,123,.1);border:1px solid rgba(242,160,123,.35);font-size:13.5px;line-height:1.65}
-.vg{margin:0 0 12px}
-.vg h4{margin:0 0 6px;font-size:12.5px;font-weight:700;color:#e9c46a}
-.vg ul{margin:0;padding-left:18px;font-size:13.5px;line-height:1.65}
-.vg li{margin:2px 0}
-.ft{display:flex;justify-content:flex-end;padding:10px 18px 16px}
-button{all:unset;cursor:pointer;padding:8px 18px;border-radius:9px;font-size:13.5px;font-weight:700;background:#e9c46a;color:#211d24}
-button:hover{filter:brightness(1.07)}
+.bx{width:min(380px,calc(100vw - 32px));background:#211d24;color:#f3eee6;border:1px solid rgba(255,255,255,.14);border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.5);padding:18px 18px 14px;animation:pp .16s cubic-bezier(.2,.8,.2,1)}
+@keyframes pp{from{opacity:0;transform:translateY(6px) scale(.98)}}
+.ms{font-size:14px;line-height:1.6;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere}
+input{all:unset;box-sizing:border-box;display:block;width:100%;margin-top:12px;padding:9px 11px;border-radius:9px;background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.14);font-size:14px;color:#f3eee6;transition:border-color .14s}
+input:focus{border-color:rgba(245,243,194,.55)}
+.ft{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+button{all:unset;cursor:pointer;padding:7px 16px;border-radius:9px;font-size:13.5px;font-weight:700}
+.no{background:rgba(255,255,255,.08)}.no:hover{background:rgba(255,255,255,.13)}
+.ok{background:#e9c46a;color:#211d24}.ok:hover{filter:brightness(1.07)}
+.ok.danger{background:#e76f6f;color:#fff}
 button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 @media (prefers-reduced-motion:reduce){.ov,.bx{animation:none}}`;
-  function whatsNewPopup(sorry, groups, onClose) {
-    if (document.getElementById('nai-folio-whatsnew')) return;
-    const host = document.createElement('div');
-    host.id = 'nai-folio-whatsnew';
-    const sr = host.attachShadow({ mode: 'open' });
-    const sh = new CSSStyleSheet();
-    sh.replaceSync(WN_CSS);
-    sr.adoptedStyleSheets = [sh];
-    const icon = CG_SPRITE.replace('class="sp"', '');
-    sr.innerHTML = `<div class="ov"><div class="bx" role="dialog" aria-modal="true" aria-label="NAI Folio 업데이트 안내">
-      <div class="hd">${icon}<div><b>NAI Folio ${esc(WHATS_NEW.ver)} 업데이트</b><small>${groups.length ? '바뀐 점을 알려 드려요' : '드릴 말씀이 있어요'}</small></div></div>
-      <div class="bdy">${sorry ? `<div class="so">${esc(WHATS_NEW.sorry)}</div>` : ''}${groups.map(([v, items]) => `<div class="vg"><h4>${esc(v)}</h4><ul>${items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>`).join('')}</div>
-      <div class="ft"><button type="button" data-x>확인</button></div></div></div>`;
-    document.documentElement.appendChild(host);
-    const close = () => { if (!host.isConnected) return; host.remove(); removeEventListener('keydown', onKey, true); if (onClose) setTimeout(onClose, 250); };
-    const onKey = (e) => { if (e.key === 'Escape' || (e.key === 'Enter' && !editableRoot(e.composedPath()[0]))) { e.preventDefault(); e.stopPropagation(); close(); } };
-    sr.querySelector('[data-x]').addEventListener('click', close);
-    sr.querySelector('.ov').addEventListener('click', (e) => { if (e.target === e.currentTarget) close(); });
-    addEventListener('keydown', onKey, true);
-    setTimeout(() => { const b = sr.querySelector('[data-x]'); if (b) b.focus({ preventScroll: true }); }, 50);
+  function uiDialog(kind, message, def, opt) {
+    return new Promise((resolve) => {
+      const host = document.createElement('div');
+      host.id = 'nai-folio-dialog';
+      const sr = host.attachShadow({ mode: 'open' });
+      const sh = new CSSStyleSheet();
+      sh.replaceSync(DLG_CSS);
+      sr.adoptedStyleSheets = [sh];
+      const danger = kind === 'confirm' && /지울까요|삭제|덮어쓸까요|비울까요/.test(message);
+      sr.innerHTML = `<div class="ov"><div class="bx" role="dialog" aria-modal="true"><div class="ms">${esc(message)}</div>${kind === 'prompt' ? `<input type="text" spellcheck="false" value="${esc(def == null ? '' : def)}">` : ''}<div class="ft"><button type="button" class="no">취소</button><button type="button" class="ok${danger ? ' danger' : ''}">${esc((opt && opt.ok) || (danger ? (/덮어쓸까요/.test(message) ? '덮어쓰기' : '지우기') : '확인'))}</button></div></div></div>`;
+      const prevFocus = document.activeElement;
+      document.documentElement.appendChild(host);
+      const inp = sr.querySelector('input');
+      const done = (v) => {
+        if (!host.isConnected) return;
+        host.remove();
+        try { if (prevFocus && prevFocus.focus) prevFocus.focus({ preventScroll: true }); } catch (e) { /* noop */ }
+        resolve(v);
+      };
+      const ok = () => done(kind === 'prompt' ? inp.value : true);
+      const no = () => done(kind === 'prompt' ? null : false);
+      sr.querySelector('.ok').addEventListener('click', ok);
+      sr.querySelector('.no').addEventListener('click', no);
+      sr.querySelector('.ov').addEventListener('mousedown', (e) => { if (e.target === e.currentTarget) no(); });
+      ['keydown', 'keyup', 'keypress'].forEach((t) => host.addEventListener(t, (e) => {
+        e.stopPropagation();
+        if (t !== 'keydown' || e.isComposing) return;
+        if (e.key === 'Escape') { e.preventDefault(); no(); }
+        else if (e.key === 'Enter') { e.preventDefault(); ok(); }
+      }));
+      setTimeout(() => { if (inp) { inp.focus(); inp.select(); } else sr.querySelector('.ok').focus(); }, 30);
+    });
   }
+  const uiPrompt = (message, def) => uiDialog('prompt', message, def);
+  const uiConfirm = (message) => uiDialog('confirm', message);
 
   /* ---------- 왼쪽 줄 스크롤 줄이기 첫 안내 (켤 때 한 번만) ----------
    * 작은 폴더 친구 '폴리'가 말풍선으로 하나씩 짚어 줌. 저장: chrome.storage.local 'compactGuideSeen' */
