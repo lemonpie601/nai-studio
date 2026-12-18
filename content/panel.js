@@ -1710,7 +1710,11 @@
       if (!box || CM.syncing) return;
       const L = cmLib();
       // 한 번 NovelAI 칸으로 돌려준 뒤엔(released) 다시 채우지 않음 — 스크롤 줄이기를 끈 채 직접 지운 칸이 되살아나지 않게
-      if (L.released || !L.active.length) return;
+      if (!L.active.length) {
+        if (!cardsOf(box).length && L.chars.length && !L.released) { L.released = true; clSave(); toast("캐릭터 목록에서 눈 버튼으로 '사용 중'을 켠 캐릭터만 NovelAI 캐릭터 칸에 들어가요", 'info', 5000); }
+        return;
+      }
+      if (L.released) return;
       if (!cardsOf(box).length) await cmSyncNow(true);
       L.released = true;
       clSave();
@@ -3074,20 +3078,29 @@ svg{flex:none;width:18px;height:18px}
     const cards = box ? cardsOf(box) : [];
     if (!cards.length) return false;
     const used = new Set(), next = [];
-    let created = 0;
+    let created = 0, needFill = false;
     cards.forEach((card, i) => {
       if (ctBtn(card, 'small_cross')) return; // 꺼 둔 칸은 '사용 중'에서 뺌 (cmImport 와 같은 규칙)
       const src = pmToSrc(clField(i + 1)), ucSrc = pmToSrc(clField(i + 1, true));
       const inp = card.firstElementChild && card.firstElementChild.querySelector('input');
       const nm = (inp && inp.value.trim()) || `캐릭터 ${i + 1}`;
       const same = (x) => x && !used.has(x.id) && cmSrc(x).src === src && (cmSrc(x).ucSrc || '') === (ucSrc || '');
+      // 빈 칸(아직 그려지는 중이거나 방금 더한 칸)은 그 자리의 '사용 중' 캐릭터를 그대로 둠 → 아래에서 내용을 채움
+      const keep = !src && !ucSrc ? L.chars.find((x) => x.id === L.active[next.length] && !used.has(x.id)) : null;
+      if (keep) { needFill = true; used.add(keep.id); next.push(keep.id); return; }
       let c = L.chars.find((x) => x.id === L.active[next.length] && same(x)) || L.chars.find((x) => same(x) && x.name === nm) || L.chars.find(same);
       if (!c) { c = { id: clId(), folder: '', name: nm, gender: charGender(card), src, ucSrc, t: Date.now() }; L.chars.push(c); created++; }
       used.add(c.id); next.push(c.id);
     });
+    // NovelAI 가 칸을 아직 다 안 그렸을 수 있음 → 칸 수보다 많은 '사용 중'은 버리지 않고 뒤에 그대로 둠 (모자란 칸은 아래에서 채움)
+    const rest = L.active.slice(cards.length).filter((id) => !used.has(id) && L.chars.some((x) => x.id === id));
+    if (rest.length) { next.push(...rest); needFill = true; }
+    // 칸이 전부 꺼져 있는 등으로 하나도 못 맞췄으면 '사용 중'을 비우지 않음
+    if (!next.length && L.active.length) return false;
     const changed = created || next.join() !== L.active.join();
-    if (changed) { L.active = next; L.imported = true; clSave(); }
+    if (changed) { L.active = next.slice(0, MAX_CHARS); L.imported = true; clSave(); }
     if (created) toast(`NovelAI 캐릭터 칸 ${created}개를 목록에 새로 담았어요`, 'ok', 2600);
+    if (needFill) setTimeout(() => { if (!CM.syncing) cmSync(); }, 600);
     return !!changed;
   }
   // 처음: 목록에 '사용 중'이 없는데 NovelAI 에 캐릭터가 있으면 그대로 목록에 들여옴 (아무것도 잃지 않게)
@@ -3458,6 +3471,10 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       cmFlushDirty();
       const nc = { id: clId(), folder: CM.cur || '', name: `캐릭터 ${L.chars.length + 1}`, gender: 'Other', src: '', ucSrc: '', t: Date.now() };
       L.chars.push(nc);
+      // 새 캐릭터는 바로 NovelAI 캐릭터 칸에도 더함 (자리가 남아 있으면)
+      const addNative = L.active.length < MAX_CHARS;
+      if (addNative) L.active.push(nc.id);
+      else toast(`NovelAI 는 캐릭터를 ${MAX_CHARS}명까지 넣을 수 있어요 — 목록에만 만들었어요`, 'info');
       CM.open[nc.folder] = true;
       CM.edit = nc.id + ':f';
       CM.justEdit = nc.id;
@@ -3466,6 +3483,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       CM.justEdit = '';
       const nm = CM.el.querySelector('.ch.open input.nm');
       if (nm) { nm.closest('.ch').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); nm.focus({ preventScroll: true }); nm.select(); }
+      if (addNative) cmSync();
     } else if (a === 'newf') {
       const n = await uiPrompt('새 폴더 이름');
       if (!n || !n.trim()) return;
@@ -6219,11 +6237,15 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
   /* ---------- 새 기능 알림: 버전이 바뀐 뒤 처음 열면 한 번 토스트 ----------
    * 저장: chrome.storage.local 'seenVersion'. 다음 업데이트 때는 WHATS_NEW 의 버전 · 내용만 바꾸면 됨 */
   const WHATS_NEW = {
-    ver: '1.10.16',
+    ver: '1.10.17',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     notes: [
+      ['1.10.17', [
+        '캐릭터 + (새 캐릭터)를 누르면 NovelAI 캐릭터 칸에도 바로 더해져요',
+        'NovelAI 칸이 아직 그려지는 중일 때 빈 캐릭터가 목록에 잘못 만들어지거나 사용 중 캐릭터가 빠지던 문제 수정',
+      ]],
       ['1.10.16', [
         '스크롤 줄이기를 켤 때 NovelAI 캐릭터 칸 내용이 목록 내용으로 덮여 사라지던 문제 수정 (칸 내용을 목록에 들여옴)',
         '스크롤 줄이기를 끄면 캐릭터 프롬프트가 NovelAI 원래 칸으로 돌아와요',
