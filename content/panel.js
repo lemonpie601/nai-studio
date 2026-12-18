@@ -1039,9 +1039,10 @@
 #nai-folio-grip::after{content:"";position:absolute;top:0;bottom:0;left:4px;width:2px;background:transparent;transition:background .12s}
 #nai-folio-grip:hover::after,#nai-folio-grip.drag::after{background:rgba(245,243,194,.45)}
 .image-gen-prompt-main[data-nf-ucdet="1"] > *{flex-shrink:0}
-.image-gen-prompt-main[data-nf-ucdet="1"] > .prompt-input-box-base-prompt{flex:1 1 0!important;min-height:120px!important;height:auto!important;display:flex!important;flex-direction:column!important}
+.image-gen-prompt-main[data-nf-ucdet="1"] > .prompt-input-box-base-prompt,.image-gen-prompt-main[data-nf-ucdet="1"] > .prompt-input-box-prompt{flex:1 1 0!important;min-height:120px!important;height:auto!important;display:flex!important;flex-direction:column!important}
 .image-gen-prompt-main[data-nf-ucdet="1"] > .prompt-input-box-undesired-content{flex:0 0 36%!important;min-height:110px!important;height:auto!important;display:flex!important;flex-direction:column!important}
-.image-gen-prompt-main[data-nf-ucdet="1"] > .prompt-input-box-base-prompt > .relative,.image-gen-prompt-main[data-nf-ucdet="1"] > .prompt-input-box-undesired-content > .relative{flex:1 1 0!important;min-height:0!important;height:auto!important;overflow:auto!important}
+.image-gen-prompt-main[data-nf-ucdet="1"] > .prompt-input-box-base-prompt > .relative,.image-gen-prompt-main[data-nf-ucdet="1"] > .prompt-input-box-prompt > .relative,.image-gen-prompt-main[data-nf-ucdet="1"] > .prompt-input-box-undesired-content > .relative{flex:1 1 0!important;min-height:0!important;height:auto!important;overflow:auto!important;display:flex!important;flex-direction:column!important}
+.image-gen-prompt-main[data-nf-ucdet="1"] > .prompt-input-box-base-prompt > .relative > *,.image-gen-prompt-main[data-nf-ucdet="1"] > .prompt-input-box-prompt > .relative > *,.image-gen-prompt-main[data-nf-ucdet="1"] > .prompt-input-box-undesired-content > .relative > *{flex:1 1 auto!important;min-height:0!important}
 .image-gen-prompt-main[data-nf-ucdet="1"] > [data-nf-uchead]{display:none!important}
 .image-gen-prompt-main[data-nf-ucdet="1"] .nf-bp-modewrap[data-nf-bpk="uc"],.image-gen-prompt-main[data-nf-ucdet="1"] > .prompt-input-box-undesired-content .nf-bp-splitbtn{display:none!important}
 .nf-ucre{all:unset;box-sizing:border-box;cursor:pointer;margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;border-radius:999px;font-family:inherit;font-size:11.5px;font-weight:700;white-space:nowrap;color:#ffb0b0;background:rgba(0,0,0,.32);border:1px solid rgba(255,115,115,.30);transition:background .15s ease}
@@ -1673,7 +1674,7 @@
         if (b2) b2.classList.toggle('on', isTwo);
         // 떼어 둔 네거티브: 1칸/2칸 대신 그 자리에 '다시 붙이기' 버튼 (숨긴 NovelAI Reattach 버튼을 대신 누름)
         let re = row.querySelector(':scope > .nf-ucre');
-        if (k === 'uc' && ucDetached()) {
+        if (k === 'uc' && ucDetached() && row.closest('.prompt-input-box-undesired-content')) {
           if (!re) {
             re = document.createElement('button');
             re.type = 'button';
@@ -2885,6 +2886,8 @@ svg{flex:none;width:18px;height:18px}
     cpTimer = setTimeout(() => { cpTimer = 0; if (chip.isConnected) { const d = get(); chunkPeekShow(chip, d.label, d.exp, d.color); } }, 260);
   }
   function peChipClick(e) {
+    const pe0 = e.target && e.target.closest && e.target.closest('.pe');
+    if (pe0 && CAC.pe === pe0 && !e.target.closest('.ac')) cmAc(pe0); // 다른 자리를 누르면 목록 다시 판단(대개 닫힘)
     const chip = e.target && e.target.closest && e.target.closest('.pe .chip');
     if (!chip || e.detail > 1) return;
     const label = chip.dataset.l || chip.textContent.trim();
@@ -3177,7 +3180,7 @@ textarea:focus{border-color:rgba(245,243,194,.5)}
 .ac button.on,.ac button:hover{background:rgba(255,255,255,.09)}
 .ac small{opacity:.55;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ac .acd{width:8px;height:8px;border-radius:50%;flex:none;align-self:center;background:var(--c)}
-.ac.ck-ac{right:auto;width:min(420px,calc(100vw - 16px));max-height:300px;overflow-y:auto;gap:2px;padding:6px;background:rgb(44,39,42);border-color:rgba(255,255,255,.12);scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
+.ac.ck-ac{animation:none!important;right:auto;width:min(420px,calc(100vw - 16px));max-height:300px;overflow-y:auto;gap:2px;padding:6px;background:rgb(44,39,42);border-color:rgba(255,255,255,.12);scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
 .ac.ck-ac button{display:flex;flex-direction:column;align-items:stretch;gap:3px;padding:8px 12px 8px 14px;border-radius:7px;box-sizing:border-box;border-left:3px solid transparent;min-width:0}
 .ac.ck-ac button.on,.ac.ck-ac button:hover{background:color-mix(in srgb,var(--c) 16%,rgba(255,255,255,.04));border-left-color:var(--c)}
 .ac.ck-ac .r1{display:flex;align-items:center;gap:9px;min-width:0}
@@ -4083,8 +4086,12 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     // 위쪽 요소에 transform 이 있으면 fixed 기준이 달라짐 → 실제 위치를 재서 차이만큼 보정
     const got = box.getBoundingClientRect();
     if (Math.abs(got.left - x) > 1 || Math.abs(got.top - y) > 1) { box.style.left = (2 * x - got.left) + 'px'; box.style.top = (2 * y - got.top) + 'px'; }
+    if (!acScrollOn) { acScrollOn = true; addEventListener('scroll', acOnScroll, true); addEventListener('resize', cmAcClose); }
   }
+  let acScrollOn = false;
+  function acOnScroll(e) { const t = e.composedPath && e.composedPath()[0]; if (t && t.nodeType === 1 && t.classList && t.classList.contains('ac')) return; cmAcClose(); }
   function cmAcClose() {
+    if (acScrollOn) { acScrollOn = false; removeEventListener('scroll', acOnScroll, true); removeEventListener('resize', cmAcClose); }
     if (CM.el) CM.el.querySelectorAll('.ac').forEach((x) => x.remove());
     if (typeof BPS !== 'undefined') Object.values(BPS).forEach((st) => { if (st.el) st.el.querySelectorAll('.ac').forEach((x) => x.remove()); });
     CAC.pe = null;
@@ -4117,7 +4124,12 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
   function cmKey(e) {
     if (e.target.dataset.r === 'q' && e.key === 'Escape') { CM.q = ''; cmRender(); return; }
     const pe = e.target.closest && e.target.closest('.pe');
-    const box = CAC.pe && pe === CAC.pe && pe.parentElement.querySelector('.ac');
+    let box = CAC.pe && pe === CAC.pe && pe.parentElement.querySelector('.ac');
+    if (box) {
+      // 커서가 목록을 연 자리에서 벗어났으면 목록을 닫고 키는 원래대로 (엉뚱한 곳이 바뀌는 문제)
+      const s0 = peSel(pe), r0 = s0 && s0.rangeCount && s0.getRangeAt(0);
+      if (!r0 || r0.startContainer !== CAC.node || r0.startOffset !== CAC.end) { cmAcClose(); box = null; }
+    }
     if (box) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
@@ -4319,7 +4331,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
 .ac button.on,.ac button:hover{background:rgba(255,255,255,.09)}
 .ac small{opacity:.55;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ac .acd{width:8px;height:8px;border-radius:50%;flex:none;align-self:center;background:var(--c)}
-.ac.ck-ac{right:auto;width:min(420px,calc(100vw - 16px));max-height:300px;overflow-y:auto;gap:2px;padding:6px;background:rgb(44,39,42);border-color:rgba(255,255,255,.12);scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
+.ac.ck-ac{animation:none!important;right:auto;width:min(420px,calc(100vw - 16px));max-height:300px;overflow-y:auto;gap:2px;padding:6px;background:rgb(44,39,42);border-color:rgba(255,255,255,.12);scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
 .ac.ck-ac button{display:flex;flex-direction:column;align-items:stretch;gap:3px;padding:8px 12px 8px 14px;border-radius:7px;box-sizing:border-box;border-left:3px solid transparent;min-width:0}
 .ac.ck-ac button.on,.ac.ck-ac button:hover{background:color-mix(in srgb,var(--c) 16%,rgba(255,255,255,.04));border-left-color:var(--c)}
 .ac.ck-ac .r1{display:flex;align-items:center;gap:9px;min-width:0}
@@ -4342,12 +4354,20 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
   function bpSetPe(st, idx, src) {
     const pe = st.pe[idx];
     if (!pe) return;
-    if (peSrc(pe) !== src) pe.innerHTML = peHtml(src);
+    if (peSrc(pe) !== src) {
+      // 쓰는 중인 칸이면 커서 자리를 지킴 (예전엔 내용을 다시 그리면서 커서가 맨 앞으로 튐)
+      const rn = pe.getRootNode && pe.getRootNode();
+      const pos = rn && rn.activeElement === pe ? peGetOffsets(pe) : null;
+      pe.innerHTML = peHtml(src);
+      if (pos) peSetOffsets(pe, Math.min(pos[0], src.length), Math.min(pos[1], src.length));
+    }
     peRefreshHighlights();
   }
   function bpFlushOne(st, force) {
     clearTimeout(st.syncT);
-    if (!st.host || !st.host.isConnected || !bpIsTwo(st.cfg.k)) return;
+    if (!st.host || !st.host.isConnected) return;
+    // 1칸으로 바뀌는 중(또는 UC 떼어 냄)이어도 아직 안 보낸 수정은 마저 보냄 — 예전엔 여기서 그냥 버려져 마지막 입력이 사라졌음
+    if (!bpIsTwo(st.cfg.k) && !st.dirty) return;
     if (!force && st.pe && st.pe.some((p) => p && p._comp)) { bpSyncSoon(st, 220); return; }
     const pm = bpPmOf(st.cfg.k);
     if (!pm) return;
@@ -4370,10 +4390,14 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
   const bpSyncSoon = (st, ms = 220) => { clearTimeout(st.syncT); st.syncT = setTimeout(() => bpFlushOne(st), ms); };
   function bpPullOne(st) {
     if (st.dirty || CM.writing || fieldRestore || !st.host || !st.host.isConnected) return;
+    if (st.pe && st.pe.some((p) => p && p._comp)) return; // 한글 조합 중엔 건드리지 않음
     const pm = bpPmOf(st.cfg.k);
     if (!pm) return;
     const cur = pmToSrc(pm);
     if (st.inited && cur === st.lastSynced) return;
+    // NovelAI 가 띄어쓰기 · 줄 끝 공백만 다듬은 경우는 같은 내용 → 칸을 다시 나누지 않음 (커서 튐 · 2칸 내용 꼬임 방지)
+    const bpNorm = (x) => String(x || '').replace(/\s+/g, ' ').replace(/\s*,\s*/g, ', ').trim();
+    if (st.inited && bpNorm(cur) === bpNorm(st.lastSynced)) { st.lastSynced = cur; return; }
     if (!st.inited) {
       st.inited = true;
       let saved = null;
@@ -4699,7 +4723,8 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
   }
   function mainImage() {
     const area = (i) => { const r = i.getBoundingClientRect(); return Math.round(r.width * r.height); };
-    const all = genImgs(document).filter((i) => !i.closest('.image-gen-history'));
+    const side = visSide();
+    const all = genImgs(document).filter((i) => !i.closest('.image-gen-history') && !i.closest('.image-gen-prompt-main') && !(side && side.contains(i)) && !i.closest('[id^="nai-folio"]'));
     const vis = all.filter(imgVisible);
     const pool = vis.length ? vis : all;
     if (!pool.length) return null;
@@ -6124,10 +6149,10 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
   /* ---------- 새 기능 알림: 버전이 바뀐 뒤 처음 열면 한 번 토스트 ----------
    * 저장: chrome.storage.local 'seenVersion'. 다음 업데이트 때는 WHATS_NEW 의 버전 · 내용만 바꾸면 됨 */
   const WHATS_NEW = {
-    ver: '1.10.14',
+    ver: '1.10.15',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
-    msg: '새 기능이 나왔어요 ✦ NAI Folio 1.10.14\n· 청크를 한 번 누르면 안에 든 내용을 볼 수 있어요\n· 캐릭터 편집칸에서 @ 를 치면 청크 목록이 떠요\n· 편집칸에서 Ctrl+Z 되돌리기 · Ctrl+Y(Ctrl+Shift+Z) 다시 하기가 돼요 (칩 넣기 · 강조 · 청크 풀기도 되돌려져요)\n· 이제 기록에서 고른 예전 그림도 그대로 저장돼요 (Alt+S 포함)\n· 캐릭터 탭에서 청크를 두 번 누르면 풀려서 글자로 들어가요\n· 왼쪽 줄 스크롤 줄이기는 이제 기본 꺼짐 · 켜면 처음에 안내가 나와요\n· Undesired Content 를 따로 떼어 두면(Detach) 베이스 · 네거티브 모두 1칸으로, 네거티브는 바로 아래에 보여요 (다시 붙이기는 네거티브 옵션 줄에)',
+    msg: '새 기능이 나왔어요 ✦ NAI Folio 1.10.15\n· 프롬프트 2칸: 1칸으로 바꿀 때 마지막 입력이 사라지던 문제 · 쓰는 중 커서가 튀던 문제를 고쳤어요\n· Undesired Content 를 떼어 두면 칸이 바닥까지 채워져요\n· 청크를 한 번 누르면 안에 든 내용을 볼 수 있어요\n· 캐릭터 편집칸에서 @ 를 치면 청크 목록이 떠요\n· 편집칸에서 Ctrl+Z 되돌리기 · Ctrl+Y(Ctrl+Shift+Z) 다시 하기가 돼요 (칩 넣기 · 강조 · 청크 풀기도 되돌려져요)\n· 이제 기록에서 고른 예전 그림도 그대로 저장돼요 (Alt+S 포함)\n· 캐릭터 탭에서 청크를 두 번 누르면 풀려서 글자로 들어가요\n· 왼쪽 줄 스크롤 줄이기는 이제 기본 꺼짐 · 켜면 처음에 안내가 나와요\n· Undesired Content 를 따로 떼어 두면(Detach) 베이스 · 네거티브 모두 1칸으로, 네거티브는 바로 아래에 보여요 (다시 붙이기는 네거티브 옵션 줄에)',
   };
   let prevSeen = '';
   const verLt = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; };
@@ -6140,6 +6165,10 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
       if (d && d.seenVersion === ver) return;
       prevSeen = (d && d.seenVersion) || '';
       await sset({ seenVersion: ver });
+      await new Promise((r) => setTimeout(r, 300 + Math.random() * 400));
+      const d2 = await sget('whatsNewShown');
+      if (d2 && d2.whatsNewShown === ver) return; // 다른 탭이 이미 띄움
+      await sset({ whatsNewShown: ver });
     } catch (e) { return; }
     if (ver !== WHATS_NEW.ver) return;
     const sorry = WHATS_NEW.sorry && (!prevSeen || verLt(prevSeen, WHATS_NEW.sorryUntil));
@@ -6209,6 +6238,7 @@ button{all:unset;cursor:pointer;font-size:12.5px;font-weight:600;padding:5px 11p
       { t: '끝!', d: '설정 탭에서 언제든 끄고 켤 수 있어요. 즐겁게 그려요!', el: () => null },
     ];
     let i = 0;
+    sset({ compactGuideSeen: true }).catch(() => {}); // 다른 탭에서 또 뜨지 않게 바로 표시
     cgHost = document.createElement('div');
     cgHost.id = 'nai-folio-guide';
     const sr = cgHost.attachShadow({ mode: 'open' });
@@ -6245,6 +6275,7 @@ button{all:unset;cursor:pointer;font-size:12.5px;font-weight:600;padding:5px 11p
     };
     const go = (d) => { i += d; if (i >= steps.length) return close(); i = Math.max(0, i); draw(); };
     const onKey = (e) => {
+      if (e.key !== 'Escape' && editableRoot(e.composedPath()[0])) return; // 글 쓰는 중엔 Enter · 화살표를 뺏지 않음
       if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(); }
       else if (e.key === 'Enter' || e.key === 'ArrowRight') { e.preventDefault(); e.stopImmediatePropagation(); go(1); }
       else if (e.key === 'ArrowLeft') { e.preventDefault(); e.stopImmediatePropagation(); go(-1); }
