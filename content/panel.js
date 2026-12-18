@@ -1710,7 +1710,11 @@
       if (!box || CM.syncing) return;
       const L = cmLib();
       // 한 번 NovelAI 칸으로 돌려준 뒤엔(released) 다시 채우지 않음 — 스크롤 줄이기를 끈 채 직접 지운 칸이 되살아나지 않게
-      if (L.released || !L.active.length) return;
+      if (!L.active.length) {
+        if (!cardsOf(box).length && L.chars.length && !L.released) { L.released = true; clSave(); toast("캐릭터 목록에서 눈 버튼으로 '사용 중'을 켠 캐릭터만 NovelAI 캐릭터 칸에 들어가요", 'info', 5000); }
+        return;
+      }
+      if (L.released) return;
       if (!cardsOf(box).length) await cmSyncNow(true);
       L.released = true;
       clSave();
@@ -3088,8 +3092,13 @@ svg{flex:none;width:18px;height:18px}
       if (!c) { c = { id: clId(), folder: '', name: nm, gender: charGender(card), src, ucSrc, t: Date.now() }; L.chars.push(c); created++; }
       used.add(c.id); next.push(c.id);
     });
+    // NovelAI 가 칸을 아직 다 안 그렸을 수 있음 → 칸 수보다 많은 '사용 중'은 버리지 않고 뒤에 그대로 둠 (모자란 칸은 아래에서 채움)
+    const rest = L.active.slice(cards.length).filter((id) => !used.has(id) && L.chars.some((x) => x.id === id));
+    if (rest.length) { next.push(...rest); needFill = true; }
+    // 칸이 전부 꺼져 있는 등으로 하나도 못 맞췄으면 '사용 중'을 비우지 않음
+    if (!next.length && L.active.length) return false;
     const changed = created || next.join() !== L.active.join();
-    if (changed) { L.active = next; L.imported = true; clSave(); }
+    if (changed) { L.active = next.slice(0, MAX_CHARS); L.imported = true; clSave(); }
     if (created) toast(`NovelAI 캐릭터 칸 ${created}개를 목록에 새로 담았어요`, 'ok', 2600);
     if (needFill) setTimeout(() => { if (!CM.syncing) cmSync(); }, 600);
     return !!changed;
@@ -6235,7 +6244,7 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
     notes: [
       ['1.10.17', [
         '캐릭터 + (새 캐릭터)를 누르면 NovelAI 캐릭터 칸에도 바로 더해져요',
-        'NovelAI 칸이 아직 그려지는 중일 때 빈 캐릭터가 목록에 잘못 만들어지던 문제 수정',
+        'NovelAI 칸이 아직 그려지는 중일 때 빈 캐릭터가 목록에 잘못 만들어지거나 사용 중 캐릭터가 빠지던 문제 수정',
       ]],
       ['1.10.16', [
         '스크롤 줄이기를 켤 때 NovelAI 캐릭터 칸 내용이 목록 내용으로 덮여 사라지던 문제 수정 (칸 내용을 목록에 들여옴)',
