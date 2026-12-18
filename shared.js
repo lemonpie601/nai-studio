@@ -19,6 +19,7 @@ export const DEFAULTS = {
   colors: {}, // { light: {acc,title,base,char,neg}, dark: {...} } — 바꾼 색만
   project: '', // 지금 작업 이름 — 폴더 규칙의 {project}
   autoIns: false, // 번역하면 바로 프롬프트 칸에 추가
+  compactUI: false, // (기본 꺼짐) NovelAI 왼쪽 줄의 큰 칸(캐릭터 설명 · 생성 설정 · Opus 남은 횟수)을 작게
   tagMode: true,
   lowercase: true,
   stripArticles: true,
