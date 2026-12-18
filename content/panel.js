@@ -3147,6 +3147,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     el.addEventListener('keydown', cmKey);
     el.addEventListener('paste', cmPaste);
     el.addEventListener('dblclick', peUnchipDbl);
+    peUndoBind(el);
     el.addEventListener('focusin', (e) => {
       if (e.target.classList && e.target.classList.contains('pe')) {
         CM.lastF = e.target.dataset.f;
@@ -3552,6 +3553,85 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       const sel = peSel(pe);
       if (sel) { sel.removeAllRanges(); sel.addRange(r); }
     } catch (e) { /* noop */ }
+  }
+  /* ---------- 편집칸(.pe) 되돌리기 · 다시 하기 ----------
+   * 칩 넣기 · 강조 · 청크 풀기처럼 코드로 내용을 바꾸면 브라우저 기본 Ctrl+Z 기록이 끊김
+   * → 칸마다 내용(src)과 커서 위치를 직접 기록해 Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z / 우클릭 메뉴 실행 취소를 처리 */
+  const PE_UNDO = new WeakMap();
+  const PE_UNDO_MAX = 200;
+  function peUndoState(pe) {
+    let st = PE_UNDO.get(pe);
+    if (!st) {
+      const [a, b, map] = peGetOffsets(pe);
+      st = { stack: [{ src: map.src, a, b }], idx: 0, t: 0, busy: false, timer: 0 };
+      PE_UNDO.set(pe, st);
+    }
+    return st;
+  }
+  function peUndoRecord(pe, force) {
+    const st = peUndoState(pe);
+    if (st.busy) return;
+    const [a, b, map] = peGetOffsets(pe);
+    const cur = st.stack[st.idx];
+    if (cur && cur.src === map.src) { cur.a = a; cur.b = b; return; }
+    const now = Date.now();
+    // 글자를 이어서 치는 중(0.7초 안, 한 칸 차이)이면 한 덩어리로 묶음
+    const typing = !force && st.idx > 0 && st.idx === st.stack.length - 1 && now - st.t < 700 && Math.abs(map.src.length - cur.src.length) <= 2 && !/[\s,]$/.test(map.src.slice(0, a));
+    st.stack.length = st.idx + 1;
+    if (typing) st.stack[st.idx] = { src: map.src, a, b };
+    else { st.stack.push({ src: map.src, a, b }); st.idx++; }
+    if (st.stack.length > PE_UNDO_MAX) { st.stack.shift(); st.idx--; }
+    st.t = now;
+  }
+  function peUndoGo(pe, dir) {
+    const st = peUndoState(pe);
+    clearTimeout(st.timer);
+    peUndoRecord(pe, true); // 아직 기록 안 된 마지막 변경부터 저장
+    const ni = st.idx + dir;
+    if (ni < 0 || ni >= st.stack.length) return false;
+    st.idx = ni;
+    const snap = st.stack[ni];
+    st.busy = true;
+    pe.innerHTML = peHtml(snap.src);
+    pe.focus({ preventScroll: true });
+    peSetOffsets(pe, snap.a, snap.b);
+    pe.dispatchEvent(new Event('input', { bubbles: true }));
+    setTimeout(() => { st.busy = false; st.t = 0; }, 0);
+    return true;
+  }
+  function peUndoBind(root) {
+    const peOf = (e) => { const t = e.target; const n = t && (t.nodeType === 1 ? t : t.parentElement); return n && n.closest ? n.closest('.pe') : null; };
+    root.addEventListener('focusin', (e) => { const pe = peOf(e); if (pe) peUndoState(pe); });
+    root.addEventListener('keydown', (e) => {
+      const pe = peOf(e);
+      if (!pe || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const k = e.key.toLowerCase();
+      const undo = (k === 'z' || e.code === 'KeyZ') && !e.shiftKey;
+      const redo = ((k === 'z' || e.code === 'KeyZ') && e.shiftKey) || ((k === 'y' || e.code === 'KeyY') && !e.shiftKey);
+      if (!undo && !redo) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      peUndoGo(pe, undo ? -1 : 1);
+    }, true);
+    root.addEventListener('beforeinput', (e) => {
+      if (e.inputType !== 'historyUndo' && e.inputType !== 'historyRedo') return;
+      const pe = peOf(e);
+      if (!pe) return;
+      e.preventDefault();
+      peUndoGo(pe, e.inputType === 'historyUndo' ? -1 : 1);
+    }, true);
+    // 직접 입력 · 붙여넣기 · 칩 넣기 · 강조 등 모든 내용 변화를 기록 (되돌리기 중 바뀐 건 빼고)
+    new MutationObserver((muts) => {
+      const pes = new Set();
+      for (const m of muts) { const n = m.target.nodeType === 1 ? m.target : m.target.parentElement; const pe = n && n.closest && n.closest('.pe'); if (pe) pes.add(pe); }
+      pes.forEach((pe) => {
+        const st = PE_UNDO.get(pe);
+        if (!st || st.busy) return;
+        clearTimeout(st.timer);
+        st.timer = setTimeout(() => peUndoRecord(pe), 0);
+      });
+    }).observe(root, { subtree: true, childList: true, characterData: true });
   }
   function peBalancedWrap(seg, openCh, closeCh) {
     if (seg.length < 2 || seg[0] !== openCh || seg[seg.length - 1] !== closeCh) return false;
@@ -4292,6 +4372,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     });
     el.addEventListener('paste', cmPaste);
     el.addEventListener('dblclick', peUnchipDbl);
+    peUndoBind(el);
     el.addEventListener('mousedown', (e) => { if (e.target.closest('.ac button')) e.preventDefault(); });
     el.addEventListener('click', (e) => {
       const acB = e.target.closest('[data-ac]');
@@ -5905,10 +5986,13 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
   /* ---------- 새 기능 알림: 버전이 바뀐 뒤 처음 열면 한 번 토스트 ----------
    * 저장: chrome.storage.local 'seenVersion'. 다음 업데이트 때는 WHATS_NEW 의 버전 · 내용만 바꾸면 됨 */
   const WHATS_NEW = {
-    ver: '1.10.13',
+    ver: '1.10.14',
+    sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
-    msg: '새 기능이 나왔어요 ✦ NAI Folio 1.10.13\n· 이제 기록에서 고른 예전 그림도 그대로 저장돼요 (Alt+S 포함)\n· 캐릭터 탭에서 청크를 두 번 누르면 풀려서 글자로 들어가요\n· 왼쪽 줄 스크롤 줄이기는 이제 기본 꺼짐 · 켜면 처음에 안내가 나와요\n· Undesired Content 를 따로 떼어 두면(Detach) 베이스 · 네거티브 모두 1칸으로, 네거티브는 바로 아래에 보여요 (다시 붙이기는 네거티브 옵션 줄에)',
+    msg: '새 기능이 나왔어요 ✦ NAI Folio 1.10.14\n· 편집칸에서 Ctrl+Z 되돌리기 · Ctrl+Y(Ctrl+Shift+Z) 다시 하기가 돼요 (칩 넣기 · 강조 · 청크 풀기도 되돌려져요)\n· 이제 기록에서 고른 예전 그림도 그대로 저장돼요 (Alt+S 포함)\n· 캐릭터 탭에서 청크를 두 번 누르면 풀려서 글자로 들어가요\n· 왼쪽 줄 스크롤 줄이기는 이제 기본 꺼짐 · 켜면 처음에 안내가 나와요\n· Undesired Content 를 따로 떼어 두면(Detach) 베이스 · 네거티브 모두 1칸으로, 네거티브는 바로 아래에 보여요 (다시 붙이기는 네거티브 옵션 줄에)',
   };
+  let prevSeen = '';
+  const verLt = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; };
   async function whatsNew() {
     if (!isActive() || !location.pathname.startsWith('/image')) return;
     let ver = '';
@@ -5916,11 +6000,13 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
     try {
       const d = await sget('seenVersion');
       if (d && d.seenVersion === ver) return;
+      prevSeen = (d && d.seenVersion) || '';
       await sset({ seenVersion: ver });
     } catch (e) { return; }
     if (ver !== WHATS_NEW.ver) return;
-    if (WHATS_NEW.sorry) toast(WHATS_NEW.sorry, 'info', 9000);
-    setTimeout(() => toast(WHATS_NEW.msg, 'info', 12000), WHATS_NEW.sorry ? 900 : 0);
+    const sorry = WHATS_NEW.sorry && (!prevSeen || verLt(prevSeen, WHATS_NEW.sorryUntil));
+    if (sorry) toast(WHATS_NEW.sorry, 'info', 9000);
+    setTimeout(() => toast(WHATS_NEW.msg, 'info', 12000), sorry ? 900 : 0);
   }
 
   /* ---------- 왼쪽 줄 스크롤 줄이기 첫 안내 (켤 때 한 번만) ----------
