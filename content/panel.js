@@ -3176,7 +3176,10 @@ textarea:focus{border-color:rgba(245,243,194,.5)}
 .ac button{all:unset;cursor:pointer;display:flex;gap:8px;align-items:baseline;padding:6px 8px;border-radius:7px;font-size:13.5px}
 .ac button.on,.ac button:hover{background:rgba(255,255,255,.09)}
 .ac small{opacity:.55;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ac .acd{width:8px;height:8px;border-radius:50%;flex:none;align-self:center}
+.ac .acd{width:8px;height:8px;border-radius:50%;flex:none;align-self:center;background:var(--c)}
+.ac.ck-ac{right:auto;min-width:150px;max-width:calc(100% - 16px);max-height:252px;overflow-y:auto}
+.ac.ck-ac button{align-items:center;gap:8px;height:30px;padding:0 10px;box-sizing:border-box}
+.ac.ck-ac b{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px;border-radius:8px;font-size:13px;background:rgba(255,255,255,.07);display:inline-flex;align-items:center}
 .mini{all:unset;box-sizing:border-box;cursor:pointer;height:28px;padding:0 10px;border-radius:7px;font-size:12.5px;font-weight:600;background:rgba(255,255,255,.07);white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:4px;transition:background .14s ease,transform .12s ease}
 .mini:hover{background:rgba(255,255,255,.14)}
@@ -4035,10 +4038,12 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       if (!box) { box = document.createElement('div'); box.className = 'ac'; pe.parentElement.appendChild(box); }
       if (pe.dataset.bp === '1') { box.style.top = 'auto'; box.style.bottom = 'calc(100% + 4px)'; }
       else { box.style.bottom = 'auto'; box.style.top = (pe.offsetTop + pe.offsetHeight + 4) + 'px'; }
-      box.innerHTML = items.map((n, i) => { const m = macroOf(n) || {}; return `<button data-ac="${esc(n)}" class="${i === 0 ? 'on' : ''}"><i class="acd" style="background:${esc(m.color || '#888888')}"></i><b>${esc(n)}</b><small>${esc(String(m.expansion || '').replace(/\s+/g, ' ').slice(0, 60))}</small></button>`; }).join('');
+      box.classList.add('ck-ac');
+      box.innerHTML = items.map((n, i) => { const m = macroOf(n) || {}; return `<button data-ac="${esc(n)}" class="${i === 0 ? 'on' : ''}" style="--c:${esc(m.color || '#888888')}"><i class="acd"></i><b>${esc(n)}</b></button>`; }).join('');
       return;
     }
     CAC.mode = '';
+    pe.parentElement.querySelectorAll('.ac.ck-ac').forEach((x) => x.remove());
     if (!tg) { cmAcClose(); return; }
     const m = v.match(new RegExp(tg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([\\p{L}\\p{N}_\\-.]*)$', 'u'));
     if (!m) { cmAcClose(); return; }
@@ -4286,7 +4291,10 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
 .ac button{all:unset;cursor:pointer;display:flex;gap:8px;align-items:baseline;padding:6px 8px;border-radius:7px;font-size:13.5px}
 .ac button.on,.ac button:hover{background:rgba(255,255,255,.09)}
 .ac small{opacity:.55;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ac .acd{width:8px;height:8px;border-radius:50%;flex:none;align-self:center}
+.ac .acd{width:8px;height:8px;border-radius:50%;flex:none;align-self:center;background:var(--c)}
+.ac.ck-ac{right:auto;min-width:150px;max-width:calc(100% - 16px);max-height:252px;overflow-y:auto}
+.ac.ck-ac button{align-items:center;gap:8px;height:30px;padding:0 10px;box-sizing:border-box}
+.ac.ck-ac b{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 `;
   const bpIsTwo = (k) => !ucDetached() && (k === 'uc' ? LAY.ucTwo === true : LAY.bpTwo !== false);
   const bpBoxOf = (k) => { const s = visSide(); return s && s.querySelector(BP_CFGS[k].boxSel); };
