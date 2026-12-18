@@ -1878,6 +1878,9 @@
   const clId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   async function clLoad() {
     if (CL.loaded) return;
+    // 폴더 파일(_백업/캐릭터_목록.json)과 먼저 맞춘 뒤에 읽음 — 안 그러면 이 브라우저의 예전 목록이 '더 최근'으로 저장돼 파일 쪽 최신 내용을 덮을 수 있음
+    try { await Promise.race([chrome.runtime.sendMessage({ type: 'charLibSync' }), new Promise((r) => setTimeout(r, 2500))]); } catch (e) { /* 폴더 없음 · 연결 끊김 */ }
+    if (CL.loaded) return;
     try { const d = await sget('charLib'); if (d && d.charLib) CL.lib = Object.assign({ folders: [], chars: [] }, d.charLib); } catch (e) { /* 처음 */ }
     CL.loaded = true;
   }
