@@ -884,7 +884,7 @@
 [data-nf="quota-in"] > div:first-child{flex:none!important}
 [data-nf="quota-in"] > div:last-child{flex:1!important;min-width:0}
 [data-nf-pct] > *{display:none!important}
-[data-nf-pct]::before{content:attr(data-nf-pct);font-size:15px;font-weight:700;line-height:20px}
+[data-nf-pct]::before{content:attr(data-nf-pct);font-size:15px;font-weight:700;line-height:20px;white-space:nowrap}
 .image-gen-footer{gap:8px!important;padding:10px 12px!important}
 .image-gen-character-prompts-header > .nf-ctabs + div{display:none!important}
 .character-prompt-input[data-nf-ctab="0"]{display:none!important}
@@ -1745,8 +1745,10 @@
       if (!box || box === f || !f.contains(box)) return;
       if (box.getAttribute('data-nf') !== 'quota-in') box.setAttribute('data-nf', 'quota-in');
       // "73% of Opus Generations remaining · More Info" → "73%"
-      const pct = (sp.textContent.match(/\d+(?:\.\d+)?\s*%/) || [])[0];
-      if (pct) { if (row.getAttribute('data-nf-pct') !== pct) row.setAttribute('data-nf-pct', pct.replace(/\s+/g, '')); }
+      // Usage Boost 를 쓰면 "68% … remaining, +100% Extra Usage" → "68% +100%" 로 같이 보여 줌
+      let pct = (sp.textContent.match(/\d+(?:\.\d+)?\s*%/) || [])[0];
+      const extra = (sp.textContent.match(/\+\s*(\d+(?:\.\d+)?)\s*%\s*Extra/i) || [])[1];
+      if (pct) { pct = pct.replace(/\s+/g, '') + (extra ? ` +${extra}%` : ''); if (row.getAttribute('data-nf-pct') !== pct) row.setAttribute('data-nf-pct', pct); }
       else row.removeAttribute('data-nf-pct');
     });
     charTabs();
@@ -4164,12 +4166,30 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     // 위쪽 요소에 transform 이 있으면 fixed 기준이 달라짐 → 실제 위치를 재서 차이만큼 보정
     const got = box.getBoundingClientRect();
     if (Math.abs(got.left - x) > 1 || Math.abs(got.top - y) > 1) { box.style.left = (2 * x - got.left) + 'px'; box.style.top = (2 * y - got.top) + 'px'; }
-    if (!acScrollOn) { acScrollOn = true; addEventListener('scroll', acOnScroll, true); addEventListener('resize', cmAcClose); }
+    if (!acScrollOn) { acScrollOn = true; addEventListener('scroll', acOnScroll, true); addEventListener('resize', acOnScroll); }
   }
   let acScrollOn = false;
-  function acOnScroll(e) { const t = e.composedPath && e.composedPath()[0]; if (t && t.nodeType === 1 && t.classList && t.classList.contains('ac')) return; cmAcClose(); }
+  // 스크롤되면 닫지 않고 커서 자리를 따라 다시 맞춤 (칸이 커서를 보이게 살짝 스크롤할 때 목록이 열렸다 닫히며 깜빡이던 문제)
+  let acScrollRaf = 0;
+  function acOnScroll(e) {
+    const t = e.composedPath && e.composedPath()[0];
+    if (t && t.nodeType === 1 && t.classList && t.classList.contains('ac')) return;
+    if (acScrollRaf) return;
+    acScrollRaf = requestAnimationFrame(() => {
+      acScrollRaf = 0;
+      const pe = CAC.pe, box = pe && pe.parentElement && pe.parentElement.querySelector('.ac');
+      if (!box || !CAC.node || !CAC.node.isConnected) { cmAcClose(); return; }
+      const r = document.createRange();
+      try { r.setStart(CAC.node, Math.min(CAC.end, CAC.node.length)); r.collapse(true); } catch (er) { cmAcClose(); return; }
+      const cr = r.getClientRects()[0] || r.getBoundingClientRect();
+      const pr = pe.getBoundingClientRect();
+      // 커서 줄이 칸 밖으로 완전히 나갔을 때만 닫음
+      if (!cr || cr.bottom < pr.top - 2 || cr.top > pr.bottom + 2) { cmAcClose(); return; }
+      acPlace(box, pe, r);
+    });
+  }
   function cmAcClose() {
-    if (acScrollOn) { acScrollOn = false; removeEventListener('scroll', acOnScroll, true); removeEventListener('resize', cmAcClose); }
+    if (acScrollOn) { acScrollOn = false; removeEventListener('scroll', acOnScroll, true); removeEventListener('resize', acOnScroll); }
     if (CM.el) CM.el.querySelectorAll('.ac').forEach((x) => x.remove());
     if (typeof BPS !== 'undefined') Object.values(BPS).forEach((st) => { if (st.el) st.el.querySelectorAll('.ac').forEach((x) => x.remove()); });
     CAC.pe = null;
@@ -6237,11 +6257,15 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
   /* ---------- 새 기능 알림: 버전이 바뀐 뒤 처음 열면 한 번 토스트 ----------
    * 저장: chrome.storage.local 'seenVersion'. 다음 업데이트 때는 WHATS_NEW 의 버전 · 내용만 바꾸면 됨 */
   const WHATS_NEW = {
-    ver: '1.10.17',
+    ver: '1.10.18',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     notes: [
+      ['1.10.18', [
+        'Usage Boost 를 쓰면 남은 양 옆에 +100% 같은 추가 사용량도 같이 보여요',
+        '@ 청크 목록이 칸이 살짝 스크롤될 때 열렸다 닫히며 깜빡이던 문제 수정 (커서를 따라 자리만 옮김)',
+      ]],
       ['1.10.17', [
         '캐릭터 + (새 캐릭터)를 누르면 NovelAI 캐릭터 칸에도 바로 더해져요',
         'NovelAI 칸이 아직 그려지는 중일 때 빈 캐릭터가 목록에 잘못 만들어지거나 사용 중 캐릭터가 빠지던 문제 수정',
