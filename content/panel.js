@@ -6156,7 +6156,37 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
     ver: '1.10.15',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
-    msg: '새 기능이 나왔어요 ✦ NAI Folio 1.10.15\n· 프롬프트 2칸: Prompt 와 Undesired Content 2칸이 겹쳐 보이던 문제를 고쳤어요\n· 프롬프트 2칸: 2칸을 골라도 1칸으로만 보이던 문제(NovelAI 가 칸 이름을 Prompt 로 바꾼 경우)를 고쳤어요\n· 프롬프트 2칸: 1칸으로 바꿀 때 마지막 입력이 사라지던 문제 · 쓰는 중 커서가 튀던 문제를 고쳤어요\n· Undesired Content 를 떼어 두면 칸이 바닥까지 채워져요\n· 청크를 한 번 누르면 안에 든 내용을 볼 수 있어요\n· 캐릭터 편집칸에서 @ 를 치면 청크 목록이 떠요\n· 편집칸에서 Ctrl+Z 되돌리기 · Ctrl+Y(Ctrl+Shift+Z) 다시 하기가 돼요 (칩 넣기 · 강조 · 청크 풀기도 되돌려져요)\n· 이제 기록에서 고른 예전 그림도 그대로 저장돼요 (Alt+S 포함)\n· 캐릭터 탭에서 청크를 두 번 누르면 풀려서 글자로 들어가요\n· 왼쪽 줄 스크롤 줄이기는 이제 기본 꺼짐 · 켜면 처음에 안내가 나와요\n· Undesired Content 를 따로 떼어 두면(Detach) 베이스 · 네거티브 모두 1칸으로, 네거티브는 바로 아래에 보여요 (다시 붙이기는 네거티브 옵션 줄에)',
+    // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
+    notes: [
+      ['1.10.15', [
+        '프롬프트 2칸: Prompt · Undesired Content 2칸이 겹쳐 보이던 문제 수정',
+        '프롬프트 2칸: 2칸을 골라도 1칸으로만 보이던 문제 수정 (NovelAI 칸 이름이 Prompt 일 때)',
+        '프롬프트 2칸: 1칸으로 바꿀 때 마지막 입력이 사라지던 문제 · 쓰는 중 커서가 튀던 문제 수정',
+        'Undesired Content 를 떼어 두면 칸이 바닥까지 채워지고, 다시 붙이기 버튼은 네거티브 줄에만',
+        '옵션 줄(Transparent BG · UC Preset) 높이를 줄였어요',
+        '@ · % 목록: 커서를 옮기면 닫히고, 엉뚱한 곳이 바뀌지 않아요 · 스크롤하면 닫혀요',
+        '첫 안내가 떠 있어도 글 쓸 때 Enter · 화살표가 돼요',
+        '생성 그림이 안 보일 때 저장 버튼이 참조 이미지를 저장하지 않아요',
+        '새 기능 알림 · 안내가 여러 탭에서 겹쳐 뜨지 않아요',
+      ]],
+      ['1.10.14', [
+        '청크를 한 번 누르면 안에 든 내용을 볼 수 있어요',
+        '캐릭터 편집칸에서 @ 를 치면 청크 목록이 떠요 (NovelAI 목록 모양)',
+        '편집칸에서 Ctrl+Z 되돌리기 · Ctrl+Y(Ctrl+Shift+Z) 다시 하기',
+        '청크 분류를 펼치면 머리줄이 좁아지던 문제 수정',
+      ]],
+      ['1.10.13', [
+        '기록에서 고른 예전 그림도 그대로 저장돼요 (Alt+S 포함)',
+        '캐릭터 탭에서 청크를 두 번 누르면 풀려서 글자로 들어가요',
+        '왼쪽 줄 스크롤 줄이기는 기본 꺼짐 · 켜면 처음에 안내가 나와요',
+        'Undesired Content 를 떼어 두면 베이스 · 네거티브 모두 1칸, 네거티브는 바로 아래에',
+      ]],
+    ],
+  };
+  const whatsNewMsg = (prev) => {
+    const lines = [];
+    WHATS_NEW.notes.forEach(([v, items]) => { if (!prev || verLt(prev, v)) items.forEach((t) => lines.push('· ' + t)); });
+    return lines.length ? `새 기능이 나왔어요 ✦ NAI Folio ${WHATS_NEW.ver}\n` + lines.slice(0, 14).join('\n') + (lines.length > 14 ? `\n· 그 밖에 ${lines.length - 14}가지 더` : '') : '';
   };
   let prevSeen = '';
   const verLt = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; };
@@ -6175,9 +6205,13 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
       await sset({ whatsNewShown: ver });
     } catch (e) { return; }
     if (ver !== WHATS_NEW.ver) return;
-    const sorry = WHATS_NEW.sorry && (!prevSeen || verLt(prevSeen, WHATS_NEW.sorryUntil));
+    // 처음 설치한 사람(예전 설정이 없음)에겐 사과문을 띄우지 않음
+    let existing = !!prevSeen;
+    if (!existing) { try { const d3 = await sget('settings'); existing = !!(d3 && d3.settings); } catch (e) { /* 모름 */ } }
+    const sorry = existing && WHATS_NEW.sorry && (!prevSeen || verLt(prevSeen, WHATS_NEW.sorryUntil));
+    const msg = whatsNewMsg(prevSeen);
     if (sorry) toast(WHATS_NEW.sorry, 'info', 9000);
-    setTimeout(() => toast(WHATS_NEW.msg, 'info', 12000), sorry ? 900 : 0);
+    if (msg) setTimeout(() => toast(msg, 'info', 14000), sorry ? 900 : 0);
   }
 
   /* ---------- 왼쪽 줄 스크롤 줄이기 첫 안내 (켤 때 한 번만) ----------
