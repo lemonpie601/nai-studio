@@ -4,7 +4,7 @@ import { getRoot, getDir, writeFile, writeText, writeSidecars, computeTarget, co
 // (NovelAI 페이지의 패널도 폴더를 직접 못 만지므로, 사진 목록 · 썸네일도 여기서 만들어 보내 줌)
 chrome.runtime.onMessage.addListener((msg, _sender, send) => {
   if (!msg || msg.target !== 'offscreen') return false;
-  const fn = { write, backup, lib, charlib }[msg.type];
+  const fn = { write: writeOne, backup, lib, charlib }[msg.type];
   if (!fn) return false;
   fn(msg).then(send, (e) => send({ ok: false, reason: 'error', error: String((e && e.message) || e) }));
   return true;
@@ -49,6 +49,8 @@ async function charlib(msg) {
   }
   if (msg.op === 'write') {
     const dir = await getDir(root, '_백업', true);
+    // 덮어쓰기 전에 이전 파일을 .bak 으로 한 벌 남김
+    try { const old = await (await (await dir.getFileHandle('캐릭터_목록.json')).getFile()).text(); if (old) await writeText(dir, '캐릭터_목록.bak.json', old, 'application/json'); } catch (e) { /* 처음 */ }
     const data = { app: 'nai-folio', kind: 'characters', v: 1, savedAt: msg.at || Date.now(), charLib: msg.data };
     await writeText(dir, '캐릭터_목록.json', JSON.stringify(data, null, 2), 'application/json');
     return { ok: true };
@@ -56,6 +58,9 @@ async function charlib(msg) {
   return { ok: false, reason: 'op' };
 }
 
+// 그림 쓰기는 한 번에 하나씩 — 같은 이름을 동시에 골라 서로 덮어쓰는 일 방지
+let writeQ = Promise.resolve();
+function writeOne(msg) { const r = writeQ.then(() => write(msg)); writeQ = r.catch(() => {}); return r; }
 async function write(msg) {
   const root = await getRoot();
   if (!root) return { ok: false, reason: 'nofolder' };

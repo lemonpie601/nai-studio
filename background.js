@@ -79,7 +79,9 @@ function scheduleCharWrite() {
   charTimer = setTimeout(async () => {
     const { charLib, charLibAt, folderName } = await chrome.storage.local.get(['charLib', 'charLibAt', 'folderName']);
     if (!folderName || !charLib) return;
-    await toOffscreen({ type: 'charlib', op: 'write', data: charLib, at: charLibAt || Date.now() });
+    const at = charLibAt || Date.now();
+    const r = await toOffscreen({ type: 'charlib', op: 'write', data: charLib, at });
+    if (r && r.ok) await chrome.storage.local.set({ charLibSyncedAt: at }); // 마지막으로 파일과 맞춘 때 (실패하면 안 바꿈)
   }, 1500);
 }
 function mergeCharLib(local, file) {
@@ -97,23 +99,36 @@ let charSyncing = null;
 function syncCharFromFile() {
   if (charSyncing) return charSyncing;
   charSyncing = (async () => {
-    const { charLib, charLibAt, folderName } = await chrome.storage.local.get(['charLib', 'charLibAt', 'folderName']);
+    const { charLib, charLibAt, charLibSyncedAt, folderName } = await chrome.storage.local.get(['charLib', 'charLibAt', 'charLibSyncedAt', 'folderName']);
     if (!folderName) return { ok: false, reason: 'nofolder' };
     const r = await toOffscreen({ type: 'charlib', op: 'read' });
     if (!r || !r.ok) return r || { ok: false };
+    if (r.broken) return { ok: false, reason: 'broken' }; // 망가진(동기화 중 · 손으로 고친) 파일은 덮어쓰지 않음
+    const again = await chrome.storage.local.get('charLibAt');
+    if ((+again.charLibAt || 0) !== (+charLibAt || 0)) return { ok: false, reason: 'busy' }; // 읽는 사이 이 브라우저에서 바뀜 → 다음에
     const f = r.file;
     if (!f || !f.charLib) { if (charLib) scheduleCharWrite(); return { ok: true, action: 'wrote' }; } // 파일이 없으면 지금 것으로 만듦
-    const fileAt = +f.savedAt || 0, localAt = +charLibAt || 0;
-    if (fileAt > localAt && JSON.stringify(f.charLib) !== JSON.stringify(charLib || null)) {
+    const fileAt = +f.savedAt || 0, localAt = +charLibAt || 0, synced = +charLibSyncedAt || 0;
+    const differ = JSON.stringify(f.charLib) !== JSON.stringify(charLib || null);
+    // 마지막으로 맞춘 뒤 양쪽 다 바뀜(다른 컴퓨터에서도 고치고, 여기서도 파일에 못 쓴 채 고침) → 시간만 보고 한쪽을 버리지 않고 합침
+    if (differ && synced && fileAt > synced && localAt > synced && charLib) {
+      const next = mergeCharLib(charLib, f.charLib);
+      charImporting = JSON.stringify(next);
+      await chrome.storage.local.set({ charLib: next, charLibAt: Date.now() });
+      scheduleCharWrite();
+      return { ok: true, action: 'merged' };
+    }
+    if (fileAt > localAt && differ) {
       // 이 브라우저에서 한 번도 파일과 맞춘 적 없고 캐릭터가 이미 있으면 → 덮어쓰지 않고 합침 (같은 캐릭터는 더 최근 것)
       const next = !localAt && charLib && (charLib.chars || []).length ? mergeCharLib(charLib, f.charLib) : f.charLib;
       const at = Math.max(fileAt, Date.now() * (next === f.charLib ? 0 : 1));
       charImporting = JSON.stringify(next);
-      await chrome.storage.local.set({ charLib: next, charLibAt: at });
+      await chrome.storage.local.set({ charLib: next, charLibAt: at, charLibSyncedAt: fileAt });
       if (next !== f.charLib) scheduleCharWrite();
       return { ok: true, action: next === f.charLib ? 'imported' : 'merged' };
     }
     if (localAt > fileAt) scheduleCharWrite();
+    else if (!differ && synced !== fileAt) await chrome.storage.local.set({ charLibSyncedAt: fileAt });
     return { ok: true, action: 'same' };
   })().finally(() => { charSyncing = null; });
   return charSyncing;
@@ -190,7 +205,15 @@ async function fallbackDownload(msg, S) {
   return { ok: true, via: 'download', path: filename };
 }
 
+const savingHashes = new Set(); // 저장 중인 그림 (자동 저장과 수동 저장이 겹쳐 두 번 써지는 것 방지)
 async function saveImage(msg) {
+  if (msg.hash && !msg.force) {
+    if (savingHashes.has(msg.hash)) return { ok: true, dup: true };
+    savingHashes.add(msg.hash);
+  }
+  try { return await saveImageInner(msg); } finally { if (msg.hash) savingHashes.delete(msg.hash); }
+}
+async function saveImageInner(msg) {
   const S = await getSettings();
   const { savedHashes = [] } = await chrome.storage.local.get('savedHashes');
   if (msg.hash && !msg.force && savedHashes.includes(msg.hash)) return { ok: true, dup: true };
@@ -360,22 +383,13 @@ chrome.runtime.onStartup.addListener(updateBadge);
   } catch (e) { /* 붙이지 못하면 패널의 새로고침 안내로 */ }
 })();
 
-// 1.6.9: 이미지마다 만드는 정보 파일은 기본 꺼짐으로 — 예전 버전에서 저장된 '둘 다' 설정도 한 번만 끔
+// 설정 한 번만 고치기 (두 번 따로 읽고 쓰면 서로의 표시를 지워서 다시 돌아가던 문제 → 한 번에)
+// · 1.6.9: 이미지마다 만드는 정보 파일은 기본 꺼짐  · 1.10.13: 왼쪽 줄 스크롤 줄이기 기본 꺼짐 (켜면 처음에 안내)
 (async () => {
   const { settings } = await chrome.storage.local.get('settings');
-  if (settings && !settings._sidecarOff) {
-    settings.sidecar = 'none';
-    settings._sidecarOff = true;
-    await chrome.storage.local.set({ settings });
-  }
-})();
-
-// 1.10.13: 왼쪽 줄 스크롤 줄이기는 기본 꺼짐으로 — 예전 버전에서 켜져 있던 설정도 한 번만 끔 (켜면 처음에 안내가 나옴)
-(async () => {
-  const { settings } = await chrome.storage.local.get('settings');
-  if (settings && !settings._compactOff) {
-    settings.compactUI = false;
-    settings._compactOff = true;
-    await chrome.storage.local.set({ settings });
-  }
+  if (!settings) return;
+  let ch = false;
+  if (!settings._sidecarOff) { settings.sidecar = 'none'; settings._sidecarOff = true; ch = true; }
+  if (!settings._compactOff) { settings.compactUI = false; settings._compactOff = true; ch = true; }
+  if (ch) await chrome.storage.local.set({ settings });
 })();
