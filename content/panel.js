@@ -6257,58 +6257,25 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
   /* ---------- 새 기능 알림: 버전이 바뀐 뒤 처음 열면 한 번 토스트 ----------
    * 저장: chrome.storage.local 'seenVersion'. 다음 업데이트 때는 WHATS_NEW 의 버전 · 내용만 바꾸면 됨 */
   const WHATS_NEW = {
-    ver: '1.10.18',
+    ver: '1.10.19',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
+    // 짧게: 버전마다 눈에 띄는 것만 한두 줄 (자잘한 수정은 '그 밖에 N가지'로 묶음)
     notes: [
-      ['1.10.18', [
-        'Usage Boost 를 쓰면 남은 양 옆에 +100% 같은 추가 사용량도 같이 보여요',
-        '@ 청크 목록이 칸이 살짝 스크롤될 때 열렸다 닫히며 깜빡이던 문제 수정 (커서를 따라 자리만 옮김)',
-      ]],
-      ['1.10.17', [
-        '캐릭터 + (새 캐릭터)를 누르면 NovelAI 캐릭터 칸에도 바로 더해져요',
-        'NovelAI 칸이 아직 그려지는 중일 때 빈 캐릭터가 목록에 잘못 만들어지거나 사용 중 캐릭터가 빠지던 문제 수정',
-      ]],
-      ['1.10.16', [
-        '스크롤 줄이기를 켤 때 NovelAI 캐릭터 칸 내용이 목록 내용으로 덮여 사라지던 문제 수정 (칸 내용을 목록에 들여옴)',
-        '스크롤 줄이기를 끄면 캐릭터 프롬프트가 NovelAI 원래 칸으로 돌아와요',
-        '여러 탭에서 캐릭터를 고칠 때 입력 중이던 내용이 사라지던 문제 수정',
-        '캐릭터 목록 파일: 양쪽에서 고쳤으면 합치고, 망가진 파일은 덮어쓰지 않고, 덮기 전 .bak 를 남겨요',
-        '그림 여러 장을 동시에 저장할 때 서로 덮어쓰거나 두 번 저장되던 문제 수정',
-        '입력 · 생성 중 버벅임 줄이기 (글자만 바뀔 땐 화면 전체를 다시 계산하지 않음)',
-      ]],
-      ['1.10.15', [
-        '이름 입력 · 지우기 확인 창이 브라우저 기본 창 대신 NAI Folio 자체 팝업으로 떠요',
-        '캐릭터 목록이 폴더의 _백업/캐릭터_목록.json 에도 저장돼요 (다른 컴퓨터 · 브라우저에서 같은 폴더를 연결하면 이어서 써요)',
-        '프롬프트 2칸: Prompt · Undesired Content 2칸이 겹쳐 보이던 문제 수정',
-        '프롬프트 2칸: 2칸을 골라도 1칸으로만 보이던 문제 수정 (NovelAI 칸 이름이 Prompt 일 때)',
-        '프롬프트 2칸: 1칸으로 바꿀 때 마지막 입력이 사라지던 문제 · 쓰는 중 커서가 튀던 문제 수정',
-        'Undesired Content 를 떼어 두면 칸이 바닥까지 채워지고, 다시 붙이기 버튼은 네거티브 줄에만',
-        '옵션 줄(Transparent BG · UC Preset) 높이를 줄였어요',
-        '@ · % 목록: 커서를 옮기면 닫히고, 엉뚱한 곳이 바뀌지 않아요 · 스크롤하면 닫혀요',
-        '첫 안내가 떠 있어도 글 쓸 때 Enter · 화살표가 돼요',
-        '생성 그림이 안 보일 때 저장 버튼이 참조 이미지를 저장하지 않아요',
-        '새 기능 알림 · 안내가 여러 탭에서 겹쳐 뜨지 않아요',
-      ]],
-      ['1.10.14', [
-        '청크를 한 번 누르면 안에 든 내용을 볼 수 있어요',
-        '캐릭터 편집칸에서 @ 를 치면 청크 목록이 떠요 (NovelAI 목록 모양)',
-        '편집칸에서 Ctrl+Z 되돌리기 · Ctrl+Y(Ctrl+Shift+Z) 다시 하기',
-        '청크 분류를 펼치면 머리줄이 좁아지던 문제 수정',
-      ]],
-      ['1.10.13', [
-        '기록에서 고른 예전 그림도 그대로 저장돼요 (Alt+S 포함)',
-        '캐릭터 탭에서 청크를 두 번 누르면 풀려서 글자로 들어가요',
-        '왼쪽 줄 스크롤 줄이기는 기본 꺼짐 · 켜면 처음에 안내가 나와요',
-        'Undesired Content 를 떼어 두면 베이스 · 네거티브 모두 1칸, 네거티브는 바로 아래에',
-      ]],
+      ['1.10.18', ['Usage Boost 추가 사용량(+100%) 표시', '@ 청크 목록 깜빡임 수정']],
+      ['1.10.17', ['캐릭터 + 누르면 NovelAI 칸에도 바로 추가']],
+      ['1.10.16', ['스크롤 줄이기 켜고 끌 때 캐릭터 칸 보존', '입력 · 생성 중 버벅임 줄임']],
+      ['1.10.15', ['캐릭터 목록을 _백업 폴더에도 저장', '프롬프트 2칸 오류 수정', '확인 창을 자체 팝업으로']],
+      ['1.10.14', ['청크 한 번 누르면 내용 보기 · @ 로 청크 넣기', 'Ctrl+Z 되돌리기']],
+      ['1.10.13', ['기록의 예전 그림 저장 오류 수정', '청크 두 번 누르면 풀기']],
     ],
   };
   const whatsNewMsg = (prev) => {
     const lines = [];
     WHATS_NEW.notes.forEach(([v, items]) => { if (!prev || verLt(prev, v)) items.forEach((t) => lines.push('· ' + t)); });
-    return lines.length ? `새 기능이 나왔어요 ✦ NAI Folio ${WHATS_NEW.ver}\n` + lines.slice(0, 14).join('\n') + (lines.length > 14 ? `\n· 그 밖에 ${lines.length - 14}가지 더` : '') : '';
+    const MAX = 4;
+    return lines.length ? `NAI Folio ${WHATS_NEW.ver} ✦\n` + lines.slice(0, MAX).join('\n') + (lines.length > MAX ? `\n· 그 밖에 ${lines.length - MAX}가지` : '') : '';
   };
   let prevSeen = '';
   const verLt = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; };
@@ -6333,7 +6300,7 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
     const sorry = existing && WHATS_NEW.sorry && (!prevSeen || verLt(prevSeen, WHATS_NEW.sorryUntil));
     const msg = whatsNewMsg(prevSeen);
     if (sorry) toast(WHATS_NEW.sorry, 'info', 9000);
-    if (msg) setTimeout(() => toast(msg, 'info', 14000), sorry ? 900 : 0);
+    if (msg) setTimeout(() => toast(msg, 'info', 8000), sorry ? 900 : 0);
   }
 
   /* ---------- 자체 팝업 (브라우저 기본 prompt / confirm 대신) ----------
