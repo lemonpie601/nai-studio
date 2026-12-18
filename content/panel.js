@@ -6148,6 +6148,8 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
     setTimeout(loadRecent, 1200);
     if (reopenPanel) togglePanel(true); // 끊긴 옛 패널이 열려 있었으면 이어서
     setTimeout(whatsNew, 1800);
+    // 폴더 _백업/캐릭터_목록.json 과 캐릭터 목록 맞추기 (파일이 더 최근이면 불러옴)
+    setTimeout(() => { try { chrome.runtime.sendMessage({ type: 'charLibSync' }).catch(() => {}); } catch (e) { /* 연결 끊김 */ } }, 1200);
   }
 
   /* ---------- 새 기능 알림: 버전이 바뀐 뒤 처음 열면 한 번 토스트 ----------
@@ -6159,6 +6161,7 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     notes: [
       ['1.10.15', [
+        '캐릭터 목록이 폴더의 _백업/캐릭터_목록.json 에도 저장돼요 (다른 컴퓨터 · 브라우저에서 같은 폴더를 연결하면 이어서 써요)',
         '프롬프트 2칸: Prompt · Undesired Content 2칸이 겹쳐 보이던 문제 수정',
         '프롬프트 2칸: 2칸을 골라도 1칸으로만 보이던 문제 수정 (NovelAI 칸 이름이 Prompt 일 때)',
         '프롬프트 2칸: 1칸으로 바꿀 때 마지막 입력이 사라지던 문제 · 쓰는 중 커서가 튀던 문제 수정',
