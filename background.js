@@ -383,13 +383,16 @@ chrome.runtime.onStartup.addListener(updateBadge);
   } catch (e) { /* 붙이지 못하면 패널의 새로고침 안내로 */ }
 })();
 
-// 설정 한 번만 고치기 (두 번 따로 읽고 쓰면 서로의 표시를 지워서 다시 돌아가던 문제 → 한 번에)
-// · 1.6.9: 이미지마다 만드는 정보 파일은 기본 꺼짐  · 1.10.13: 왼쪽 줄 스크롤 줄이기 기본 꺼짐 (켜면 처음에 안내)
-(async () => {
+// 설정 한 번만 고치기 — '업데이트로 넘어온 그 순간'에만 (예전엔 서비스 워커가 깨어날 때마다 검사해서,
+// 표시가 없는 설정이면 사용자가 켜 둔 '왼쪽 줄 스크롤 줄이기'를 다시 꺼 버렸음)
+// · 1.6.9 보다 예전에서 올라옴: 이미지마다 만드는 정보 파일 끔
+const verLtBg = (a, b) => { const x = String(a || '0').split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; };
+chrome.runtime.onInstalled.addListener(async ({ reason, previousVersion }) => {
+  if (reason !== 'update' || !previousVersion) return;
   const { settings } = await chrome.storage.local.get('settings');
   if (!settings) return;
   let ch = false;
-  if (!settings._sidecarOff) { settings.sidecar = 'none'; settings._sidecarOff = true; ch = true; }
-  if (!settings._compactOff) { settings.compactUI = false; settings._compactOff = true; ch = true; }
+  if (verLtBg(previousVersion, '1.6.9') && !settings._sidecarOff) { settings.sidecar = 'none'; settings._sidecarOff = true; ch = true; }
+  // 왼쪽 줄 스크롤 줄이기: 켜 둔 사람은 업데이트해도 그대로 켜 둠 (예전 '한 번 끄기' 이관은 없앰)
   if (ch) await chrome.storage.local.set({ settings });
-})();
+});
