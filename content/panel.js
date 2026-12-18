@@ -2793,14 +2793,18 @@ svg{flex:none;width:18px;height:18px}
     const tgtHtml = tc
       ? `<button class="mini on" data-a="cleartarget" title="지금 누르면 '${esc(tc.name)}' 캐릭터 칸에 들어가요 · 누르면 베이스 프롬프트로 바뀜">→ ${esc(tc.name)}${CM.lastTarget.f === 'ucSrc' ? '(네거)' : ''} ×</button>`
       : bpLab ? `<span class="ck-tgt">${esc(bpLab)}</span>` : '';
-    CK.el.innerHTML = `
-      <div class="top"><b>청크</b><span class="cnt">${n}개</span>${tgtHtml}<span class="g"></span><button class="btn sq pri" data-a="cknew" title="새 청크 추가">${IC.plus}</button><button class="btn sq" data-a="reload" title="NovelAI 청크 다시 읽기 (NovelAI 청크 창에서 고친 뒤)">${IC_RELOAD}</button></div>
+    const topHtml = `<b>청크</b><span class="cnt">${n}개</span>${tgtHtml}<span class="g"></span><button class="btn sq pri" data-a="cknew" title="새 청크 추가">${IC.plus}</button><button class="btn sq" data-a="reload" title="NovelAI 청크 다시 읽기 (NovelAI 청크 창에서 고친 뒤)">${IC_RELOAD}</button>`;
+    // 검색 중엔 검색칸을 그대로 두고 목록 · 머리만 바꿈 (한글 조합 끊김 방지)
+    const oldTop = CK.el.querySelector(':scope > .top'), oldList = CK.el.querySelector(':scope > .list');
+    if (focusQ && oldTop && oldList) { const qi = CK.el.querySelector('[data-r="q"]'); if (qi && qi.value !== CK.q) qi.value = CK.q; oldTop.innerHTML = topHtml; oldList.innerHTML = ckTreeHtml(CK.q, true); }
+    else CK.el.innerHTML = `
+      <div class="top">${topHtml}</div>
       ${ckFormHtml()}
       <label class="sr">${IC.search}<input data-r="q" placeholder="청크 검색…" spellcheck="false" value="${esc(CK.q)}"></label>
       <div class="list">${ckTreeHtml(CK.q, true)}</div>`;
     CK.el.querySelectorAll('textarea').forEach(cmSize);
     if (sc) { sc.scrollTop = y; requestAnimationFrame(() => { if (sc) sc.scrollTop = y; }); }
-    if (focusQ) { const i = CK.el.querySelector('[data-r="q"]'); i.focus({ preventScroll: true }); i.setSelectionRange(i.value.length, i.value.length); }
+    if (focusQ) { const i = CK.el.querySelector('[data-r="q"]'); if (CK.sr.activeElement !== i) { i.focus({ preventScroll: true }); i.setSelectionRange(i.value.length, i.value.length); } }
   }
   function ckMount(par) {
     const side = visSide();
@@ -3377,10 +3381,14 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
         ${g.id ? `<span class="fa"><button class="ib" data-a="renf" title="폴더 이름">${IC.pen}</button><button class="ib" data-a="delf" title="폴더 지우기">${IC.del}</button></span>` : ''}</div>
         ${open && list.length ? `<div class="kids${anim}">${list.map((c) => cmRow(c, 0, true)).join('')}</div>` : ''}`;
     }).join('');
-    CM.el.innerHTML = `
+    const listHtml = folders || `<div class="empty">${L.chars.length ? '찾는 캐릭터가 없어요' : '아직 캐릭터가 없어요. <b>새 캐릭터</b>로 만들어 보세요'}</div>`;
+    // 검색칸은 다시 만들지 않음 — 새로 만들면 한글 조합이 끊겨 'ㅁㅗㅈㅏ' 처럼 낱자로 들어감
+    const oldQ = CM.el.querySelector('.sr input[data-r="q"]'), oldList = CM.el.querySelector(':scope > .list');
+    if (oldQ && oldList && CM.el.querySelector(':scope > .top')) { if (oldQ.value !== CM.q) oldQ.value = CM.q; oldList.innerHTML = listHtml; }
+    else CM.el.innerHTML = `
       <div class="top"></div>
       <label class="sr">${IC.search}<input data-r="q" placeholder="캐릭터 검색…" spellcheck="false" value="${esc(CM.q)}"></label>
-      <div class="list">${folders || `<div class="empty">${L.chars.length ? '찾는 캐릭터가 없어요' : '아직 캐릭터가 없어요. <b>새 캐릭터</b>로 만들어 보세요'}</div>`}</div>`;
+      <div class="list">${listHtml}</div>`;
     CM.el.querySelectorAll('textarea').forEach(cmSize);
     cmTop();
     const newPick = CM.el.querySelector('.pick');
@@ -6263,6 +6271,7 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     // 짧게: 버전마다 눈에 띄는 것만 한두 줄 (자잘한 수정은 '그 밖에 N가지'로 묶음)
     notes: [
+      ['1.10.19', ['캐릭터 · 청크 검색에서 한글이 낱자로 쪼개지던 문제 수정']],
       ['1.10.18', ['Usage Boost 추가 사용량(+100%) 표시', '@ 청크 목록 깜빡임 수정']],
       ['1.10.17', ['캐릭터 + 누르면 NovelAI 칸에도 바로 추가']],
       ['1.10.16', ['스크롤 줄이기 켜고 끌 때 캐릭터 칸 보존', '입력 · 생성 중 버벅임 줄임']],
