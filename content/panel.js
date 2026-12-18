@@ -2063,7 +2063,7 @@
   }
 
   const CL_CSS = `
-:host{all:initial;visibility:inherit}
+:host{all:initial}
 *{box-sizing:border-box}
 .w{position:fixed;display:flex;flex-direction:column;background:rgb(30,26,28);color:rgb(248,236,239);border-right:1px solid rgba(255,255,255,.08);box-shadow:12px 0 40px -18px rgba(0,0,0,.7);font:14px/1.45 "Source Sans 3","Pretendard Variable",Pretendard,"Malgun Gothic",system-ui,sans-serif;-webkit-font-smoothing:antialiased;z-index:1}
 button{font-family:inherit;color:inherit}
@@ -3060,7 +3060,7 @@ svg{flex:none;width:18px;height:18px}
   // ----- 화면 -----
   const G_ICON = { Female: '♀', Male: '♂', Other: '○' };
   const CM_CSS = `
-:host{all:initial;visibility:inherit;display:block}
+:host{all:initial;display:block}
 *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:rgba(245,243,194,.28) transparent}
 .w{color:rgb(248,236,239);font:14px/1.45 "Source Sans 3","Pretendard Variable",Pretendard,"Malgun Gothic",system-ui,sans-serif;-webkit-font-smoothing:antialiased;display:flex;flex-direction:column;gap:10px}
 button{font-family:inherit;color:inherit}
