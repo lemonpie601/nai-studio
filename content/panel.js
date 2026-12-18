@@ -2063,7 +2063,7 @@
   }
 
   const CL_CSS = `
-:host{all:initial}
+:host{all:initial;visibility:inherit}
 *{box-sizing:border-box}
 .w{position:fixed;display:flex;flex-direction:column;background:rgb(30,26,28);color:rgb(248,236,239);border-right:1px solid rgba(255,255,255,.08);box-shadow:12px 0 40px -18px rgba(0,0,0,.7);font:14px/1.45 "Source Sans 3","Pretendard Variable",Pretendard,"Malgun Gothic",system-ui,sans-serif;-webkit-font-smoothing:antialiased;z-index:1}
 button{font-family:inherit;color:inherit}
@@ -3060,7 +3060,7 @@ svg{flex:none;width:18px;height:18px}
   // ----- 화면 -----
   const G_ICON = { Female: '♀', Male: '♂', Other: '○' };
   const CM_CSS = `
-:host{all:initial;display:block}
+:host{all:initial;visibility:inherit;display:block}
 *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:rgba(245,243,194,.28) transparent}
 .w{color:rgb(248,236,239);font:14px/1.45 "Source Sans 3","Pretendard Variable",Pretendard,"Malgun Gothic",system-ui,sans-serif;-webkit-font-smoothing:antialiased;display:flex;flex-direction:column;gap:10px}
 button{font-family:inherit;color:inherit}
@@ -4308,7 +4308,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
   const BPS = { bp: mkBpState(BP_CFGS.bp), uc: mkBpState(BP_CFGS.uc) };
   const BP_LAST = { k: 'bp', idx: 0 };
   const BP_CSS = `
-:host{all:initial;display:flex;flex:1 1 auto;flex-direction:column;min-height:0;height:100%;width:100%}
+:host{all:initial;visibility:inherit;pointer-events:inherit;display:flex;flex:1 1 auto;flex-direction:column;min-height:0;height:100%;width:100%} /* all:initial 이 visibility 까지 되살려서, NovelAI 가 숨긴 다른 탭(UC/Prompt) 칸이 겹쳐 보이던 문제 */
 *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:rgba(245,243,194,.28) transparent}
 :host(.uc) *{scrollbar-color:rgba(255,140,140,.28) transparent}
 .bw{flex:1 1 0;min-height:0;height:100%;display:flex;flex-direction:column;padding:0;gap:0;color:rgb(248,236,239);font:14.5px/1.65 "Source Sans 3","Pretendard Variable",Pretendard,"Malgun Gothic",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
@@ -6156,7 +6156,7 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
     ver: '1.10.15',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
-    msg: '새 기능이 나왔어요 ✦ NAI Folio 1.10.15\n· 프롬프트 2칸: 2칸을 골라도 1칸으로만 보이던 문제(NovelAI 가 칸 이름을 Prompt 로 바꾼 경우)를 고쳤어요\n· 프롬프트 2칸: 1칸으로 바꿀 때 마지막 입력이 사라지던 문제 · 쓰는 중 커서가 튀던 문제를 고쳤어요\n· Undesired Content 를 떼어 두면 칸이 바닥까지 채워져요\n· 청크를 한 번 누르면 안에 든 내용을 볼 수 있어요\n· 캐릭터 편집칸에서 @ 를 치면 청크 목록이 떠요\n· 편집칸에서 Ctrl+Z 되돌리기 · Ctrl+Y(Ctrl+Shift+Z) 다시 하기가 돼요 (칩 넣기 · 강조 · 청크 풀기도 되돌려져요)\n· 이제 기록에서 고른 예전 그림도 그대로 저장돼요 (Alt+S 포함)\n· 캐릭터 탭에서 청크를 두 번 누르면 풀려서 글자로 들어가요\n· 왼쪽 줄 스크롤 줄이기는 이제 기본 꺼짐 · 켜면 처음에 안내가 나와요\n· Undesired Content 를 따로 떼어 두면(Detach) 베이스 · 네거티브 모두 1칸으로, 네거티브는 바로 아래에 보여요 (다시 붙이기는 네거티브 옵션 줄에)',
+    msg: '새 기능이 나왔어요 ✦ NAI Folio 1.10.15\n· 프롬프트 2칸: Prompt 와 Undesired Content 2칸이 겹쳐 보이던 문제를 고쳤어요\n· 프롬프트 2칸: 2칸을 골라도 1칸으로만 보이던 문제(NovelAI 가 칸 이름을 Prompt 로 바꾼 경우)를 고쳤어요\n· 프롬프트 2칸: 1칸으로 바꿀 때 마지막 입력이 사라지던 문제 · 쓰는 중 커서가 튀던 문제를 고쳤어요\n· Undesired Content 를 떼어 두면 칸이 바닥까지 채워져요\n· 청크를 한 번 누르면 안에 든 내용을 볼 수 있어요\n· 캐릭터 편집칸에서 @ 를 치면 청크 목록이 떠요\n· 편집칸에서 Ctrl+Z 되돌리기 · Ctrl+Y(Ctrl+Shift+Z) 다시 하기가 돼요 (칩 넣기 · 강조 · 청크 풀기도 되돌려져요)\n· 이제 기록에서 고른 예전 그림도 그대로 저장돼요 (Alt+S 포함)\n· 캐릭터 탭에서 청크를 두 번 누르면 풀려서 글자로 들어가요\n· 왼쪽 줄 스크롤 줄이기는 이제 기본 꺼짐 · 켜면 처음에 안내가 나와요\n· Undesired Content 를 따로 떼어 두면(Detach) 베이스 · 네거티브 모두 1칸으로, 네거티브는 바로 아래에 보여요 (다시 붙이기는 네거티브 옵션 줄에)',
   };
   let prevSeen = '';
   const verLt = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; };
