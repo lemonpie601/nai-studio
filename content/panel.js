@@ -4036,10 +4036,9 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       Object.assign(CAC, { pe, node, start: r.startOffset - len, end: r.startOffset, items, sel: 0, mode: 'chunk' });
       let box = pe.parentElement.querySelector('.ac');
       if (!box) { box = document.createElement('div'); box.className = 'ac'; pe.parentElement.appendChild(box); }
-      if (pe.dataset.bp === '1') { box.style.top = 'auto'; box.style.bottom = 'calc(100% + 4px)'; }
-      else { box.style.bottom = 'auto'; box.style.top = (pe.offsetTop + pe.offsetHeight + 4) + 'px'; }
       box.classList.add('ck-ac');
       box.innerHTML = items.map((n, i) => { const m = macroOf(n) || {}; return `<button data-ac="${esc(n)}" class="${i === 0 ? 'on' : ''}" style="--c:${esc(m.color || '#888888')}"><i class="acd"></i><b>${esc(n)}</b></button>`; }).join('');
+      acPlace(box, pe, r);
       return;
     }
     CAC.mode = '';
@@ -4056,6 +4055,26 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     if (pe.dataset.bp === '1') { box.style.top = 'auto'; box.style.bottom = 'calc(100% + 4px)'; }
     else { box.style.bottom = 'auto'; box.style.top = (pe.offsetTop + pe.offsetHeight + 4) + 'px'; }
     box.innerHTML = items.map((n, i) => `<button data-ac="${esc(n)}" class="${i === 0 ? 'on' : ''}"><b>${esc(tg + n)}</b><small>${esc(String(snippets[n]).slice(0, 60))}</small></button>`).join('');
+  }
+  // 목록을 커서 줄 바로 아래에 붙이고, 아래 공간이 모자라면 커서 줄 위로 띄움
+  function acPlace(box, pe, range) {
+    const par = pe.parentElement, pr = par.getBoundingClientRect();
+    let cr = null;
+    try { const rr = range.cloneRange(); rr.collapse(true); cr = rr.getClientRects()[0] || rr.getBoundingClientRect(); } catch (e) { /* 커서 위치 모름 */ }
+    if (!cr || (!cr.width && !cr.height && !cr.top)) cr = pe.getBoundingClientRect();
+    box.style.top = 'auto'; box.style.bottom = 'auto';
+    const h = box.offsetHeight, w = box.offsetWidth;
+    // 화면(+ 스크롤 칸) 기준으로 아래 · 위 남은 공간
+    let clipB = innerHeight, clipT = 0;
+    for (let el = par.parentElement; el && el.nodeType === 1; el = el.parentElement || (el.getRootNode() && el.getRootNode().host)) {
+      const cs = getComputedStyle(el);
+      if (/(auto|scroll|hidden)/.test(cs.overflowY)) { const b = el.getBoundingClientRect(); clipB = Math.min(clipB, b.bottom); clipT = Math.max(clipT, b.top); break; }
+    }
+    const below = clipB - cr.bottom - 6, above = cr.top - clipT - 6;
+    if (below < h && above > below) box.style.bottom = (pr.bottom - cr.top + 4) + 'px';
+    else box.style.top = (cr.bottom - pr.top + 4) + 'px';
+    const left = Math.max(8, Math.min(cr.left - pr.left - 10, par.clientWidth - w - 8));
+    box.style.left = left + 'px';
   }
   function cmAcClose() {
     if (CM.el) CM.el.querySelectorAll('.ac').forEach((x) => x.remove());
