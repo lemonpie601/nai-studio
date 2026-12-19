@@ -4282,7 +4282,19 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       if (e.key === 'Escape') { e.preventDefault(); cmAcClose(); return; }
     }
     if (pe && peWeightKey(e, pe)) return;
-    if (pe && e.key === 'Enter') { e.preventDefault(); document.execCommand('insertLineBreak'); }
+    // NovelAI 칸과 같게: Enter = 생성, Shift+Enter = 줄바꿈 (한글 조합 중 Enter 는 글자 확정이라 건드리지 않음)
+    if (pe && e.key === 'Enter') {
+      if (e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      if (e.shiftKey || e.altKey) { document.execCommand('insertLineBreak'); return; }
+      peGenerate();
+    }
+  }
+  function peGenerate() {
+    if (typeof bpFlush === 'function') bpFlush();
+    if (typeof cmFlushDirty === 'function') cmFlushDirty(true);
+    if (S.snipExpand && hasKnownTokens()) expandFieldsForGenerate();
+    setTimeout(() => { const b = findGenButton(); if (b && !b.disabled) b.click(); else toast('지금은 생성할 수 없어요 (생성 버튼이 꺼져 있어요)', 'info', 1800); }, 80);
   }
   // 붙여넣기: NovelAI 칩은 칩으로, 나머지는 글자로
   function cmPaste(e) {
@@ -4674,10 +4686,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       const pe = e.target.closest && e.target.closest('.pe[data-bp]');
       if (pe && (e.ctrlKey || e.metaKey) && !e.altKey && e.key === 'Enter' && !e.isComposing) {
         e.preventDefault();
-        bpFlush();
-        cmFlushDirty(true);
-        if (S.snipExpand && hasKnownTokens()) expandFieldsForGenerate();
-        setTimeout(() => { const b = findGenButton(); if (b) b.click(); }, 80);
+        peGenerate();
         return;
       }
       cmKey(e);
@@ -6300,12 +6309,13 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
   /* ---------- 새 기능 알림: 버전이 바뀐 뒤 처음 열면 한 번 토스트 ----------
    * 저장: chrome.storage.local 'seenVersion'. 다음 업데이트 때는 WHATS_NEW 의 버전 · 내용만 바꾸면 됨 */
   const WHATS_NEW = {
-    ver: '1.10.21',
+    ver: '1.10.22',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     // 짧게: 버전마다 눈에 띄는 것만 한두 줄 (자잘한 수정은 '그 밖에 N가지'로 묶음)
     notes: [
+      ['1.10.22', ['확장 편집칸도 Enter 로 생성 · Shift+Enter 로 줄바꿈']],
       ['1.10.21', ['켜 둔 스크롤 줄이기는 업데이트해도 그대로 켜져 있어요', '같은 캐릭터가 목록에 하나 더 생기던 문제 수정 (이미 생긴 중복도 정리)']],
       ['1.10.19', ['캐릭터 · 청크 검색에서 한글이 낱자로 쪼개지던 문제 수정']],
       ['1.10.18', ['Usage Boost 추가 사용량(+100%) 표시', '@ 청크 목록 깜빡임 수정']],
