@@ -3266,6 +3266,8 @@ svg{flex:none;width:17px;height:17px}
 .ch.on{border-color:rgba(245,243,194,.38);background:rgba(245,243,194,.05)}
 .ch.drag{opacity:.4}
 .ch.ins-b{box-shadow:0 3px 0 0 rgba(245,243,194,.9)}.ch.ins-t{box-shadow:0 -3px 0 0 rgba(245,243,194,.9)}
+.fd.ins-b{box-shadow:0 3px 0 0 rgba(245,243,194,.9)}.fd.ins-t{box-shadow:0 -3px 0 0 rgba(245,243,194,.9)}.fd.drag{opacity:.4}
+.fd[draggable="true"]{cursor:grab}
 .cr{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 8px;cursor:pointer;min-height:48px}
 .hdl{cursor:grab;opacity:.45;display:grid;touch-action:none}.hdl:hover{opacity:.9}.hdl svg{width:15px;height:15px}
 .num{flex:none;min-width:22px;height:22px;padding:0 5px;border-radius:6px;display:grid;place-items:center;font-size:12px;font-weight:700;background:rgba(245,243,194,.16);color:rgb(245,243,194)}
@@ -3508,9 +3510,9 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       const anim = open && CM.justFold === g.id ? ' anim' : '';
       const fcol = g.id ? (L.folders.find((f) => f.id === g.id) || {}).color : L.unColor;
       const fst = fcol ? ` style="--fc:${esc(fcol)}"` : '';
-      return `<div class="fd${open ? ' open' : ''}" data-fid="${g.id}" data-a="fold"${fst}><span class="chev">${IC.right}</span><span class="fi">${IC.folder}</span><span class="fn">${esc(g.name)}</span><span class="fc">(${all})</span><span class="g"></span>
+      return `<div class="fd${open ? ' open' : ''}" data-fid="${g.id}" data-a="fold"${fst}${g.id ? ' draggable="true" title="끌어서 폴더 순서 바꾸기"' : ''}><span class="chev">${IC.right}</span><span class="fi">${IC.folder}</span><span class="fn">${esc(g.name)}</span><span class="fc">(${all})</span><span class="g"></span>
         <button class="ib fcol" data-a="colf" title="폴더 색 바꾸기"><span class="colb" style="--sw:${esc(fcol || 'transparent')}"></span></button>
-        <span class="fa">${g.id ? `<button class="ib" data-a="fup" title="폴더를 위로"${L.folders[0] && L.folders[0].id === g.id ? ' disabled' : ''}>${FUP}</button><button class="ib" data-a="fdown" title="폴더를 아래로"${L.folders.length && L.folders[L.folders.length - 1].id === g.id ? ' disabled' : ''}>${FDOWN}</button><button class="ib" data-a="renf" title="폴더 이름">${IC.pen}</button><button class="ib" data-a="delf" title="폴더 지우기">${IC.del}</button>` : ''}</span></div>
+        <span class="fa">${g.id ? `<button class="ib" data-a="renf" title="폴더 이름">${IC.pen}</button><button class="ib" data-a="delf" title="폴더 지우기">${IC.del}</button>` : ''}</span></div>
         ${open && list.length ? `<div class="kids${anim}"${fst}>${list.map((c) => cmRow(c, 0, true)).join('')}</div>` : ''}`;
     }).join('');
     const listHtml = (CM.setsOpen ? cmSetsHtml() : '') + (folders || `<div class="empty">${L.chars.length ? '찾는 캐릭터가 없어요' : '아직 캐릭터가 없어요. <b>새 캐릭터</b>로 만들어 보세요'}</div>`);
@@ -4500,7 +4502,17 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
   function cmDragSetup() {
     let dragId = '', dropInfo = null;
     const clearMarks = () => CM.el.querySelectorAll('.ins-t, .ins-b, .over').forEach((x) => x.classList.remove('ins-t', 'ins-b', 'over'));
+    let dragFid = '', fdrop = null;
     CM.el.addEventListener('dragstart', (e) => {
+      // 폴더 머리를 끌면 폴더 순서 바꾸기
+      const fdh = e.target.closest && e.target.closest('.fd[draggable="true"]');
+      if (fdh && !e.target.closest('button')) {
+        dragFid = fdh.dataset.fid; fdrop = null;
+        fdh.classList.add('drag');
+        e.dataTransfer.effectAllowed = 'move';
+        try { e.dataTransfer.setData('text/plain', 'folder:' + dragFid); } catch (er) { /* noop */ }
+        return;
+      }
       const cr = e.target.closest('.cr[draggable="true"]');
       if (!cr || e.target.closest('.eye')) { e.preventDefault(); return; }
       const ch = cr.closest('.ch');
@@ -4512,12 +4524,27 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       try { e.dataTransfer.setData('text/plain', dragId); } catch (er) { /* noop */ }
     });
     CM.el.addEventListener('dragend', () => {
+      dragFid = ''; fdrop = null;
       dragId = '';
       dropInfo = null;
       clearMarks();
       CM.el.querySelectorAll('.drag').forEach((x) => x.classList.remove('drag'));
     });
     CM.el.addEventListener('dragover', (e) => {
+      if (dragFid) {
+        const sc = CM.host && CM.host.parentElement;
+        if (sc) { const sr = sc.getBoundingClientRect(); if (e.clientY < sr.top + 38) sc.scrollTop -= 8; else if (e.clientY > sr.bottom - 38) sc.scrollTop += 8; }
+        const fd = e.target.closest('.fd');
+        if (!fd || fd.dataset.fid === dragFid) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        const rc = fd.getBoundingClientRect();
+        const before = fd.dataset.fid === '' ? true : e.clientY < rc.top + rc.height / 2; // 미분류는 늘 맨 아래 → 그 위로만
+        clearMarks();
+        fd.classList.add(before ? 'ins-t' : 'ins-b');
+        fdrop = { fid: fd.dataset.fid, before };
+        return;
+      }
       if (!dragId) return;
       // 시트 위·아래 가장자리에 닿으면 부드럽게 자동 스크롤
       const sc = CM.host && CM.host.parentElement;
@@ -4547,6 +4574,21 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       }
     });
     CM.el.addEventListener('drop', (e) => {
+      if (dragFid) {
+        e.preventDefault();
+        const L = cmLib();
+        const from = L.folders.findIndex((f) => f.id === dragFid);
+        if (from >= 0 && fdrop) {
+          const [f] = L.folders.splice(from, 1);
+          let to = fdrop.fid === '' ? L.folders.length : L.folders.findIndex((x) => x.id === fdrop.fid);
+          if (to < 0) to = L.folders.length; else if (fdrop.fid !== '' && !fdrop.before) to += 1;
+          L.folders.splice(to, 0, f);
+          clSave();
+        }
+        dragFid = ''; fdrop = null; clearMarks();
+        cmRender();
+        return;
+      }
       if (!dragId || !dropInfo) return;
       e.preventDefault();
       const L = cmLib();
@@ -6642,7 +6684,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
     // 짧게: 버전마다 눈에 띄는 것만 한두 줄 (자잘한 수정은 '그 밖에 N가지'로 묶음)
     notes: [
       ['1.10.27', ['Resolution 아래에서 자주 쓰는 크기를 저장하고 한 번에 바꿔요']],
-      ['1.10.26', ['폴더 이름 옆 동그라미로 폴더 색 바꾸기', '폴더 ▲▼ 로 순서 바꾸기']],
+      ['1.10.26', ['폴더 이름 옆 동그라미로 폴더 색 바꾸기', '폴더를 끌어서 순서 바꾸기']],
       ['1.10.25', ['캐릭터를 접었다 펼쳐도 커서가 마지막 자리(없으면 맨 끝)에 있어요']],
       ['1.10.24', ['Ctrl+Z 뒤 커서가 청크 칩 앞으로 가던 문제 수정']],
       ['1.10.23', ['청크 칩 뒤에 친 글자가 칩 앞으로 들어가던 문제 수정', '캐릭터를 더할 때 성별 메뉴가 깜빡이던 문제 수정', '캐릭터 탭: 폴더 · 캐릭터 색 지정', '캐릭터 세트(장면 프리셋) 저장 · 바꿔 끼우기', '기록 두 개 프롬프트 비교', 'NovelAI 화면이 바뀌면 깨지는 대신 그 기능만 잠시 꺼요']],
