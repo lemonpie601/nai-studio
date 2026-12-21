@@ -1256,17 +1256,30 @@
     // 자리를 차지하지 않게 겹쳐서 보이지 않게만 꺼냄 (메뉴가 + 위치를 기준으로 열리므로 display 는 살려야 함)
     row.style.cssText = (old || '') + ';display:flex!important;visibility:hidden!important;position:absolute!important;right:12px;top:8px;pointer-events:none';
     const hold = scrollHold(box);
+    // NovelAI 의 Female / Male / Other 메뉴가 잠깐 보였다 사라지며 깜빡이지 않게: 새로 붙는 메뉴를 그려지기 전에 투명하게
+    const added = [];
+    const mo = new MutationObserver((ms) => {
+      for (const m of ms) for (const n of m.addedNodes) {
+        if (n.nodeType !== 1 || (n.id && n.id.startsWith('nai'))) continue;
+        if (/\b(Female|Male|Other)\b/.test(n.textContent || '')) { n.style.setProperty('opacity', '0', 'important'); n.style.setProperty('pointer-events', 'none', 'important'); added.push(n); }
+      }
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
     try {
       btn.click();
       const re = new RegExp('^\\W*' + (gender || 'Other') + '\\s*$', 'i');
       let item = null;
+      const pick = (root) => [...root.querySelectorAll('*')].filter((e) => re.test(e.textContent) && !e.closest('.nf-ctabs')).pop() || null;
       for (let k = 0; k < 30 && !item; k++) {
         await new Promise((r) => setTimeout(r, 20));
-        item = [...document.querySelectorAll('body *')].filter((e) => re.test(e.textContent) && e.getClientRects().length && !e.closest('.nf-ctabs')).pop() || null;
+        for (const n of added) { item = n.isConnected ? pick(n) || (re.test(n.textContent) ? n : null) : null; if (item) break; }
+        if (!item && k > 4) item = [...document.querySelectorAll('body *')].filter((e) => re.test(e.textContent) && e.getClientRects().length && !e.closest('.nf-ctabs')).pop() || null;
       }
       if (!item) { document.body.click(); return false; }
       item.click();
     } finally {
+      mo.disconnect();
+      setTimeout(() => added.forEach((n) => { if (n.isConnected) { n.style.removeProperty('opacity'); n.style.removeProperty('pointer-events'); } }), 300);
       if (old == null) row.removeAttribute('style'); else row.setAttribute('style', old);
       if (restoreBox) restoreBox();
     }
@@ -1700,6 +1713,33 @@
       if (wantRows.size) main.querySelectorAll('.nf-bp-splitbtn').forEach((b) => b.remove());
     });
   }
+  /* ---------- NovelAI 화면이 바뀌어도 버티기 ----------
+   * 기능이 기대는 NovelAI 화면 조각을 몇 초마다 확인. 페이지가 다 떴는데(생성 버튼이 보이는데) 조각을 못 찾으면
+   * 그 기능만 잠시 끄고 한 번 알려 줌 → 화면이 깨지는 대신 NovelAI 기본 화면으로 돌아감. 다시 찾으면 저절로 켜짐 */
+  const NAI_BROKEN = { compact: false, split: false };
+  const naiMiss = { compact: 0, split: 0 };
+  const naiWarned = new Set();
+  function naiHealth() {
+    if (!isActive() || document.hidden || !location.pathname.startsWith('/image')) return;
+    if (!findGenButton()) return; // 아직 다 안 떴음
+    const main = document.querySelector('.image-gen-prompt-main');
+    const pbox = main && main.querySelector('.prompt-input-box-base-prompt, .prompt-input-box-prompt');
+    const side = visSide();
+    const checks = {
+      compact: !!(main && pbox && side && pbox.querySelector('.ProseMirror')),
+      split: !!(pbox && pbox.querySelector('.ProseMirror')),
+    };
+    const NAME = { compact: '왼쪽 줄 스크롤 줄이기', split: '프롬프트 2칸' };
+    let changed = false;
+    for (const k of Object.keys(checks)) {
+      if (checks[k]) { naiMiss[k] = 0; if (NAI_BROKEN[k]) { NAI_BROKEN[k] = false; changed = true; toast(`${NAME[k]}을(를) 다시 켰어요`, 'ok', 1600); } continue; }
+      if (++naiMiss[k] < 3 || NAI_BROKEN[k]) continue; // 3번(약 9초) 연속 못 찾을 때만
+      NAI_BROKEN[k] = true; changed = true;
+      if (!naiWarned.has(k)) { naiWarned.add(k); toast(`NovelAI 화면이 바뀌어서 '${NAME[k]}'을(를) 잠시 껐어요 · NovelAI 기본 화면으로 쓸 수 있어요 (확장 업데이트를 기다려 주세요)`, 'err', 7000); }
+    }
+    if (changed) { if (NAI_BROKEN.split && typeof bpUnmount === 'function') bpUnmount(); applyCompact(); }
+  }
+  setInterval(live(naiHealth), 3000);
   // 스크롤 줄이기를 끄면 캐릭터 프롬프트가 NovelAI 원래 칸에 있도록: 칸이 비어 있으면 목록의 '사용 중' 캐릭터로 채움
   let nativeBackTried = false;
   async function nativeCharsBack() {
@@ -1722,7 +1762,7 @@
   }
   function applyCompact() {
     let st = document.getElementById('nai-folio-compact');
-    const on = S.compactUI !== false && isActive();
+    const on = S.compactUI !== false && isActive() && !NAI_BROKEN.compact;
     sideWidth();
     if (!on) {
       if (st) st.remove();
@@ -3192,7 +3232,7 @@ svg{flex:none;width:17px;height:17px}
 .fd.over{background:rgba(245,243,194,.16);box-shadow:inset 0 0 0 1px rgba(245,243,194,.55)}
 .fd .chev{display:grid;opacity:.65;transition:transform .12s}.fd .chev svg{width:14px;height:14px}
 .fd.open .chev{transform:rotate(90deg)}
-.fd .fi{display:grid;color:#f2b84b}.fd .fi svg{width:18px;height:18px}
+.fd .fi{display:grid;color:var(--fc,#f2b84b)}.fd .fi svg{width:18px;height:18px}
 .fd .fn{font-size:14.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fd .fc{opacity:.5;font-size:12.5px}
 .fd .g{flex:1}
@@ -3200,7 +3240,26 @@ svg{flex:none;width:17px;height:17px}
 .ib{all:unset;cursor:pointer;width:30px;height:30px;display:grid;place-items:center;border-radius:8px;opacity:.75;flex:none}
 .ib:hover{opacity:1;background:rgba(255,255,255,.09)}
 .ib svg{width:15px;height:15px}
-.kids{margin:0 0 4px 16px;padding-left:10px;border-left:2px solid rgba(242,184,75,.5);display:flex;flex-direction:column;gap:6px}
+.kids{margin:0 0 4px 16px;padding-left:10px;border-left:2px solid color-mix(in srgb,var(--fc,#f2b84b) 50%,transparent);display:flex;flex-direction:column;gap:6px}
+.ch[style*="--cc"]{border-left:3px solid var(--cc);background:color-mix(in srgb,var(--cc) 7%,rgba(255,255,255,.04))}
+.ch[style*="--cc"] .cn b{color:color-mix(in srgb,var(--cc) 55%,#fff)}
+.cpk{position:fixed;z-index:30;display:grid;grid-template-columns:repeat(6,22px);gap:6px;padding:9px;border-radius:11px;background:rgb(40,35,38);border:1px solid rgba(255,255,255,.14);box-shadow:0 10px 28px rgba(0,0,0,.45);animation:nf-pop .12s ease-out}
+@keyframes nf-pop{from{opacity:0;transform:translateY(-3px)}}
+.cpk button{all:unset;cursor:pointer;width:22px;height:22px;border-radius:50%;background:var(--sw);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18);transition:transform .1s}
+.cpk button:hover{transform:scale(1.15)}
+.cpk button.on{box-shadow:0 0 0 2px rgb(40,35,38),0 0 0 4px #fff}
+.cpk button.none{background:transparent;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.35);display:grid;place-items:center;font-size:12px;color:rgba(255,255,255,.6)}
+.colb{all:unset;cursor:pointer;width:18px;height:18px;border-radius:50%;flex:none;background:var(--sw,transparent);box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.35)}
+.sets{display:flex;flex-direction:column;gap:6px;margin:0 0 10px;padding:10px;border-radius:11px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.09)}
+.sets .sh{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700}
+.sets .sh .g{flex:1}
+.sets .st{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;background:rgba(255,255,255,.04);cursor:pointer}
+.sets .st:hover{background:rgba(255,255,255,.08)}
+.sets .st.on{box-shadow:inset 0 0 0 1px rgba(245,243,194,.5)}
+.sets .st b{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%}
+.sets .st small{flex:1;min-width:0;opacity:.55;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sets .st .ib{width:24px;height:24px;opacity:.6}.sets .st .ib:hover{opacity:1}.sets .st .ib svg{width:14px;height:14px}
+.sets .empty{font-size:12.5px;opacity:.55;padding:2px 2px 4px}
 .ch{border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08)}
 .ch.on{border-color:rgba(245,243,194,.38);background:rgba(245,243,194,.05)}
 .ch.drag{opacity:.4}
@@ -3361,19 +3420,49 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     const t = CM.el && CM.el.querySelector('.top');
     if (!t) return;
     const L = cmLib(), n = L.active.length, p = cmPos();
-    const sig = [n, p && p.custom, !!(p && p.ed)].join();
+    const sig = [n, p && p.custom, !!(p && p.ed), !!CM.setsOpen].join();
     if (t.dataset.sig !== sig) {
       t.dataset.sig = sig;
-      t.innerHTML = `<b>캐릭터</b><span class="cnt">${n}/${MAX_CHARS}</span><span class="sync">맞추는 중…</span><span class="g"></span>${p ? `<button class="btn sq${p.custom ? ' pri' : ''}" data-a="pos" title="${p.custom ? '캐릭터 위치를 직접 정하는 중 · 누르면 AI 가 정해요' : '캐릭터 위치 직접 정하기 켜기'}">${CI.pin}</button>${p.custom && p.ed ? `<button class="btn" data-a="posedit" title="이미지 안 캐릭터 위치 정하기">${CI.grid}위치</button>` : ''}` : ''}<button class="btn sq" data-a="new" title="새 캐릭터">${IC.plus}</button><button class="btn sq" data-a="newf" title="새 폴더">${IC.fadd}</button>`;
+      t.innerHTML = `<b>캐릭터</b><span class="cnt">${n}/${MAX_CHARS}</span><span class="sync">맞추는 중…</span><span class="g"></span>${p ? `<button class="btn sq${p.custom ? ' pri' : ''}" data-a="pos" title="${p.custom ? '캐릭터 위치를 직접 정하는 중 · 누르면 AI 가 정해요' : '캐릭터 위치 직접 정하기 켜기'}">${CI.pin}</button>${p.custom && p.ed ? `<button class="btn" data-a="posedit" title="이미지 안 캐릭터 위치 정하기">${CI.grid}위치</button>` : ''}` : ''}<button class="btn${CM.setsOpen ? ' pri' : ''}" data-a="sets" title="캐릭터 세트 (장면 프리셋)">세트</button><button class="btn sq" data-a="new" title="새 캐릭터">${IC.plus}</button><button class="btn sq" data-a="newf" title="새 폴더">${IC.fadd}</button>`;
     }
     cmBadge();
   }
   function cmBadge() { if (CM.el) { const s = CM.el.querySelector('.sync'); if (s) s.classList.toggle('on', CM.syncing); } }
+  // 폴더 · 캐릭터 색 (목록에서 구분하기 쉽게)
+  const CM_COLORS = ['#e76f6f', '#f2a65a', '#f2d16b', '#8fd18b', '#5cc9b0', '#6bb8f2', '#7f8cf0', '#b48cf2', '#f28cc4', '#c9a27e', '#9aa4ad'];
+  const ccStyle = (col) => (col ? ` style="--cc:${esc(col)}"` : '');
+  function cmColorPick(anchor, cur, onPick) {
+    const old = CM.sr.querySelector('.cpk');
+    if (old) { const same = old.__for === anchor; old.remove(); if (same) return; }
+    const p = document.createElement('div');
+    p.className = 'cpk';
+    p.__for = anchor;
+    p.innerHTML = CM_COLORS.map((c) => `<button type="button" data-col="${c}" style="--sw:${c}" class="${c === cur ? 'on' : ''}" title="${c}"></button>`).join('') + `<button type="button" class="none${cur ? '' : ' on'}" data-col="" title="색 없음">×</button>`;
+    CM.el.appendChild(p);
+    const r = anchor.getBoundingClientRect(), w = p.offsetWidth, h = p.offsetHeight;
+    const x = Math.max(8, Math.min(innerWidth - w - 8, r.right - w)), y = r.bottom + 6 + h < innerHeight ? r.bottom + 6 : Math.max(8, r.top - 6 - h);
+    p.style.left = x + 'px'; p.style.top = y + 'px';
+    const got = p.getBoundingClientRect(); // 위쪽에 transform 이 있으면 fixed 기준이 달라짐 → 보정
+    if (Math.abs(got.left - x) > 1 || Math.abs(got.top - y) > 1) { p.style.left = (2 * x - got.left) + 'px'; p.style.top = (2 * y - got.top) + 'px'; }
+    p.addEventListener('click', (e) => { const b = e.target.closest('[data-col]'); if (!b) return; e.stopPropagation(); p.remove(); onPick(b.dataset.col); });
+    const off = (e) => { if (!e.composedPath().includes(p) && !e.composedPath().includes(anchor)) { p.remove(); removeEventListener('pointerdown', off, true); } };
+    setTimeout(() => addEventListener('pointerdown', off, true), 0);
+  }
+  // 캐릭터 세트(장면 프리셋): '사용 중' 묶음을 이름 붙여 저장해 두고 한 번에 바꿔 끼움
+  function cmSetsHtml() {
+    const L = cmLib();
+    L.sets = L.sets || [];
+    const curKey = L.active.join(',');
+    const name = (id) => { const c = L.chars.find((x) => x.id === id); return c ? c.name : null; };
+    return `<div class="sets"><div class="sh">캐릭터 세트<span class="g"></span><button class="mini" data-a="setsave" title="지금 생성에 넣는 캐릭터들을 세트로 저장">지금 구성 저장</button><button class="mini" data-a="sets" title="닫기">닫기</button></div>
+      ${L.sets.length ? L.sets.map((st) => { const names = st.ids.map(name).filter(Boolean); return `<div class="st${st.ids.join(',') === curKey ? ' on' : ''}" data-set="${st.id}" data-a="setuse" title="누르면 이 세트로 바꿔요"><b>${esc(st.name)}</b><small>${esc(names.join(', ') || '(캐릭터 없음)')}${names.length < st.ids.length ? ` · ${st.ids.length - names.length}명 지워짐` : ''}</small><button class="ib" data-a="setren" title="세트 이름">${IC.pen}</button><button class="ib" data-a="setdel" title="세트 지우기">${IC.del}</button></div>`; }).join('') : '<div class="empty">아직 세트가 없어요. 눈 버튼으로 캐릭터를 고른 뒤 <b>지금 구성 저장</b>을 눌러 보세요.</div>'}
+    </div>`;
+  }
   function cmRow(c, num, inFolder) {
     cmSrc(c);
     const L = cmLib(), on = L.active.includes(c.id), open = CM.edit === c.id + (inFolder ? ':f' : ':a');
     const groups = [...L.folders.map((f) => [f.id, f.name]), ['', '미분류']];
-    return `<div class="ch${on ? ' on' : ''}${open ? ' open' : ''}" data-id="${c.id}" data-where="${inFolder ? 'f' : 'a'}">
+    return `<div class="ch${on ? ' on' : ''}${open ? ' open' : ''}" data-id="${c.id}" data-where="${inFolder ? 'f' : 'a'}"${ccStyle(c.color)}>
       <div class="cr" data-a="edit" draggable="true"><span class="hdl" title="끌어서 순서 · 폴더 옮기기">${CI.grip}</span>${on ? `<span class="num" title="NovelAI 캐릭터 ${L.active.indexOf(c.id) + 1}번">${L.active.indexOf(c.id) + 1}</span>` : ''}<span class="gd" title="${c.gender || 'Other'}">${G_ICON[c.gender || 'Other']}</span>
         <span class="cn"><b>${esc(c.name)}</b><small>${esc(srcPlain(c.src).replace(/\s+/g, ' ').slice(0, 90)) || '(비어 있음)'}</small></span>
         <button class="eye${on ? ' on' : ''}" data-a="eye" title="${on ? '생성에 넣는 중 · 누르면 뺌' : '생성에 넣기'}">${on ? CI.eye : CI.eyeOff}</button></div>
@@ -3387,6 +3476,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
         <div class="ta"><div class="pe neg" contenteditable="true" data-f="ucSrc" spellcheck="false" data-ph="(비어 있음)">${peHtml(c.ucSrc)}</div></div>
         <div class="ed-ft">
           <span class="sel-wrap" title="폴더"><select data-f="folder">${groups.map(([id, n]) => `<option value="${id}"${(c.folder || '') === id ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></span>
+          <button type="button" class="colb" data-a="colc" title="캐릭터 색" style="--sw:${esc(c.color || 'transparent')}"></button>
           <span class="g"></span>
           <div class="acts"><button type="button" class="mini" data-a="dup">복제</button><button type="button" class="mini del" data-a="delc">지우기</button></div>
         </div>
@@ -3412,11 +3502,13 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       if (q && !list.length) return '';
       const open = q ? true : CM.open[g.id] != null ? CM.open[g.id] : true;
       const anim = open && CM.justFold === g.id ? ' anim' : '';
-      return `<div class="fd${open ? ' open' : ''}" data-fid="${g.id}" data-a="fold"><span class="chev">${IC.right}</span><span class="fi">${IC.folder}</span><span class="fn">${esc(g.name)}</span><span class="fc">(${all})</span><span class="g"></span>
-        ${g.id ? `<span class="fa"><button class="ib" data-a="renf" title="폴더 이름">${IC.pen}</button><button class="ib" data-a="delf" title="폴더 지우기">${IC.del}</button></span>` : ''}</div>
-        ${open && list.length ? `<div class="kids${anim}">${list.map((c) => cmRow(c, 0, true)).join('')}</div>` : ''}`;
+      const fcol = g.id ? (L.folders.find((f) => f.id === g.id) || {}).color : L.unColor;
+      const fst = fcol ? ` style="--fc:${esc(fcol)}"` : '';
+      return `<div class="fd${open ? ' open' : ''}" data-fid="${g.id}" data-a="fold"${fst}><span class="chev">${IC.right}</span><span class="fi">${IC.folder}</span><span class="fn">${esc(g.name)}</span><span class="fc">(${all})</span><span class="g"></span>
+        <span class="fa"><button class="ib" data-a="colf" title="폴더 색"><span class="colb" style="--sw:${esc(fcol || 'transparent')}"></span></button>${g.id ? `<button class="ib" data-a="renf" title="폴더 이름">${IC.pen}</button><button class="ib" data-a="delf" title="폴더 지우기">${IC.del}</button>` : ''}</span></div>
+        ${open && list.length ? `<div class="kids${anim}"${fst}>${list.map((c) => cmRow(c, 0, true)).join('')}</div>` : ''}`;
     }).join('');
-    const listHtml = folders || `<div class="empty">${L.chars.length ? '찾는 캐릭터가 없어요' : '아직 캐릭터가 없어요. <b>새 캐릭터</b>로 만들어 보세요'}</div>`;
+    const listHtml = (CM.setsOpen ? cmSetsHtml() : '') + (folders || `<div class="empty">${L.chars.length ? '찾는 캐릭터가 없어요' : '아직 캐릭터가 없어요. <b>새 캐릭터</b>로 만들어 보세요'}</div>`);
     // 검색칸은 다시 만들지 않음 — 새로 만들면 한글 조합이 끊겨 'ㅁㅗㅈㅏ' 처럼 낱자로 들어감
     const oldQ = CM.el.querySelector('.sr input[data-r="q"]'), oldList = CM.el.querySelector(':scope > .list');
     if (oldQ && oldList && CM.el.querySelector(':scope > .top')) { if (oldQ.value !== CM.q) oldQ.value = CM.q; oldList.innerHTML = listHtml; }
@@ -3462,6 +3554,38 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     const b = e.target.closest('[data-a]');
     if (!b) return;
     const a = b.dataset.a, L = cmLib(), c = cmChar(b);
+    if (a === 'colf' || a === 'colc') {
+      e.stopPropagation();
+      if (a === 'colc' && c) cmColorPick(b, c.color || '', (col) => { c.color = col || undefined; c.t = Date.now(); clSave(); cmRender(); });
+      else if (a === 'colf') {
+        const fid = b.closest('[data-fid]') ? b.closest('[data-fid]').dataset.fid : '';
+        const f = L.folders.find((x) => x.id === fid);
+        cmColorPick(b, (f ? f.color : L.unColor) || '', (col) => { if (f) f.color = col || undefined; else L.unColor = col || undefined; clSave(); cmRender(); });
+      }
+      return;
+    }
+    if (a === 'sets') { CM.setsOpen = !CM.setsOpen; cmTop(); cmRender(); return; }
+    if (a === 'setsave') {
+      if (!L.active.length) { toast("눈 버튼으로 생성에 넣을 캐릭터를 먼저 골라 주세요", 'info'); return; }
+      const nm = await uiPrompt('세트 이름', L.active.map((id) => (L.chars.find((x) => x.id === id) || {}).name).filter(Boolean).join(' + ').slice(0, 40));
+      if (nm == null || !nm.trim()) return;
+      L.sets = L.sets || [];
+      L.sets.push({ id: clId(), name: nm.trim(), ids: [...L.active], t: Date.now() });
+      clSave(); cmRender(); toast(`'${nm.trim()}' 세트를 저장했어요`, 'ok', 1400);
+      return;
+    }
+    const setEl = b.closest('[data-set]');
+    const st = setEl && (L.sets || []).find((x) => x.id === setEl.dataset.set);
+    if (a === 'setren' && st) { e.stopPropagation(); const nm = await uiPrompt('세트 이름', st.name); if (nm && nm.trim()) { st.name = nm.trim(); clSave(); cmRender(); } return; }
+    if (a === 'setdel' && st) { e.stopPropagation(); if (await uiConfirm(`'${st.name}' 세트를 지울까요?\n(캐릭터는 그대로 남아요)`)) { L.sets = L.sets.filter((x) => x !== st); clSave(); cmRender(); } return; }
+    if (a === 'setuse' && st) {
+      const ids = st.ids.filter((id) => L.chars.some((x) => x.id === id)).slice(0, MAX_CHARS);
+      if (!ids.length) { toast('이 세트의 캐릭터가 모두 지워졌어요', 'err'); return; }
+      L.active = ids;
+      clSave(); cmRender(); cmTop(); cmSync();
+      toast(`'${st.name}' 세트로 바꿨어요`, 'ok', 1400);
+      return;
+    }
     if (a === 'ckpick' && c) {
       CM.pick = CM.pick === c.id ? '' : c.id;
       ckAsk(true);
@@ -3625,7 +3749,8 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     const s = String(src || '');
     const html = s.split(/(⟦[^⟦⟧]+⟧)/).map((seg) => {
       const m = seg.match(/^⟦([^⟦⟧]+)⟧$/);
-      return m ? peChip(m[1]) : esc(seg).replace(/\n/g, '<br>');
+      // 칩 뒤에 보이지 않는 글자(\u200b)를 둠 → 칩 바로 뒤에 커서가 설 자리가 생겨, 치는 글자가 칩 앞으로 들어가지 않음
+      return m ? peChip(m[1]) + '\u200b' : esc(seg).replace(/\n/g, '<br>');
     }).join('');
     return s.endsWith('\n') ? html + '<br>' : html;
   }
@@ -4047,7 +4172,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       } else {
         flushRun();
         if (u.kind === 'br') out += '<br>';
-        else if (u.kind === 'chip') out += u.styles.length ? pmWrapStyles(peChip(u.label), u.styles) : peChip(u.label);
+        else if (u.kind === 'chip') out += (u.styles.length ? pmWrapStyles(peChip(u.label), u.styles) : peChip(u.label)) + '\u200b';
       }
     }
     flushRun();
@@ -4519,7 +4644,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
 .ac.ck-ac em{font-style:normal;font-size:12px;font-weight:700;opacity:.45;white-space:nowrap;flex:none}
 .ac.ck-ac small{display:block;padding-left:17px;font-size:12px;opacity:.55;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 `;
-  const bpIsTwo = (k) => !ucDetached() && (k === 'uc' ? LAY.ucTwo === true : LAY.bpTwo !== false);
+  const bpIsTwo = (k) => !ucDetached() && !(typeof NAI_BROKEN !== 'undefined' && NAI_BROKEN.split) && (k === 'uc' ? LAY.ucTwo === true : LAY.bpTwo !== false);
   const bpBoxOf = (k) => { const s = visSide(); return s && s.querySelector(BP_CFGS[k].boxSel); };
   const bpPmOf = (k) => { const b = bpBoxOf(k); return b && b.querySelector('.ProseMirror'); };
   function bpJoin(a, b) {
@@ -5934,6 +6059,12 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
         const r = await send(act === 'del' ? { type: 'histOp', op: 'del', id: h.id } : { type: 'histOp', op: 'fav', id: h.id, fav: !h.fav });
         if (!r.ok) deadToast();
       }
+      else if (act === 'cmp') {
+        if (!H.cmpA || H.cmpA === h.id) { H.cmpA = H.cmpA === h.id ? '' : h.id; renderHistoryList(); return; }
+        const a0 = history.find((x) => x.id === H.cmpA);
+        H.cmpA = ''; renderHistoryList();
+        if (a0) promptDiffShow(a0, h);
+      }
       else if (act === 'copy') copyText(main);
       else if (act === 'copyNeg') copyText(h.neg || '');
       else if (act === 'copySec') {
@@ -5966,10 +6097,71 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
         <div class="hi-top"><span class="k ${h.type}">${h.type === 'gen' ? '생성' : '번역'}</span><span class="time">${fmtTime(h.t)}</span><span class="meta grow">${esc(meta)}</span>
           <button class="ib ${h.fav ? 'on' : ''}" data-act="fav">${icon('star', h.fav)}</button><button class="ib del" data-act="del">${icon('trash')}</button></div>
         ${body}
-        <div class="hi-act">${h.type === 'gen' ? '' : `<button class="btn sm" data-act="copy">${icon('copy')} 복사</button>`}
+        <div class="hi-act">${h.type === 'gen' ? `<button class="btn sm${H.cmpA === h.id ? ' pri' : ''}" data-act="cmp" title="${H.cmpA === h.id ? '비교할 다른 기록의 비교를 누르세요 · 다시 누르면 취소' : H.cmpA ? '먼저 고른 기록과 비교' : '다른 기록과 프롬프트 비교'}">${H.cmpA === h.id ? '비교 기준' : H.cmpA ? '이것과 비교' : '비교'}</button>` : `<button class="btn sm" data-act="copy">${icon('copy')} 복사</button>`}
           <button class="btn sm" data-act="append" title="${h.type === 'gen' ? '베이스 프롬프트를 ' : ''}프롬프트 칸 끝에 추가">${icon('plus')} 추가</button><button class="btn sm" data-act="replace" title="${h.type === 'gen' ? '베이스 프롬프트로 ' : ''}프롬프트 칸 교체">${icon('replace')} 교체</button></div></div>`;
     }).join('') : `<div class="empty">${icon('history')}${history.length ? '검색 결과가 없어요' : '아직 기록이 없어요.<br>생성하거나 번역하면 자동으로 쌓여요.'}</div>`}</div>
     ${list.length > H.limit ? `<button class="btn wide" data-act="more" style="margin-top:8px">더 보기 (${list.length - H.limit})</button>` : ''}`;
+  }
+
+  /* ---------------- 프롬프트 비교 (기록 두 개) ----------------
+   * 쉼표로 나눈 태그 단위로: 빠진 것(빨강 줄긋기) · 새로 생긴 것(초록) · 같은 것(그대로) · 가중치만 바뀐 것(노랑) */
+  const PD_CSS = `:host{all:initial}
+.ov{position:fixed;inset:0;z-index:2147483646;display:grid;place-items:center;background:rgba(10,8,12,.55);font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+.bx{width:min(720px,calc(100vw - 32px));max-height:calc(100vh - 48px);display:flex;flex-direction:column;background:#211d24;color:#f3eee6;border:1px solid rgba(255,255,255,.14);border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.5)}
+.hd{display:flex;align-items:center;gap:10px;padding:14px 16px 10px;border-bottom:1px solid rgba(255,255,255,.08)}
+.hd b{font-size:15px}.hd .g{flex:1}
+.lg{display:flex;gap:10px;font-size:12px;opacity:.8}
+.lg i{font-style:normal;padding:1px 6px;border-radius:5px}
+.bdy{overflow:auto;padding:10px 16px 14px;display:flex;flex-direction:column;gap:12px}
+.ab{display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;opacity:.7}
+.sc h4{margin:0 0 6px;font-size:12.5px;color:#e9c46a}
+.tags{display:flex;flex-wrap:wrap;gap:5px;font-size:13px;line-height:1.5}
+.t{padding:2px 7px;border-radius:6px;background:rgba(255,255,255,.06)}
+.t.add,.lg .add{background:rgba(110,200,120,.2);color:#b6f0bd}
+.t.del,.lg .del{background:rgba(230,100,100,.18);color:#f3b0b0;text-decoration:line-through}
+.t.w,.lg .w{background:rgba(240,200,90,.18);color:#f5dc96}
+.same{font-size:12px;opacity:.5}
+button{all:unset;cursor:pointer;padding:6px 14px;border-radius:9px;font-size:13px;font-weight:700;background:rgba(255,255,255,.09)}
+button:hover{background:rgba(255,255,255,.15)}`;
+  function pdTags(txt) {
+    return String(txt || '').replace(/\n/g, ',').split(',').map((x) => x.trim()).filter(Boolean);
+  }
+  // 가중치 · 괄호를 뺀 '알맹이'로 같은 태그인지 판단
+  const pdCore = (t) => t.replace(/^-?\d+(?:\.\d+)?::/, '').replace(/::$/, '').replace(/^[{\[(]+|[}\])]+$/g, '').trim().toLowerCase();
+  function pdDiffHtml(aTxt, bTxt) {
+    const A = pdTags(aTxt), B = pdTags(bTxt);
+    const ac = new Map(); A.forEach((t) => { const k = pdCore(t); ac.set(k, (ac.get(k) || []).concat(t)); });
+    const used = new Map();
+    const out = [];
+    B.forEach((t) => {
+      const k = pdCore(t), cand = ac.get(k) || [], n = used.get(k) || 0;
+      if (n < cand.length) { used.set(k, n + 1); out.push(cand[n] === t ? `<span class="t">${esc(t)}</span>` : `<span class="t w" title="이전: ${esc(cand[n])}">${esc(t)}</span>`); }
+      else out.push(`<span class="t add">${esc(t)}</span>`);
+    });
+    A.forEach((t) => { const k = pdCore(t), n = used.get(k) || 0; if (n > 0) used.set(k, n - 1); else out.push(`<span class="t del">${esc(t)}</span>`); });
+    const changed = out.some((x) => /class="t (add|del|w)"/.test(x));
+    return { html: out.join(''), changed };
+  }
+  function promptDiffShow(a, b) {
+    if (a.t > b.t) [a, b] = [b, a]; // 예전 것 → 나중 것
+    const secs = [['베이스', a.prompt, b.prompt]];
+    const n = Math.max((a.chars || []).length, (b.chars || []).length);
+    for (let i = 0; i < n; i++) secs.push([`캐릭터 ${i + 1}`, (a.chars || [])[i] || '', (b.chars || [])[i] || '']);
+    secs.push(['네거티브', a.neg || '', b.neg || '']);
+    const meta = (h) => [fmtTime(h.t), h.seed != null ? `seed ${h.seed}` : '', h.w && h.h ? `${h.w}×${h.h}` : ''].filter(Boolean).join(' · ');
+    const host = document.createElement('div');
+    host.id = 'nai-folio-diff';
+    const sr = host.attachShadow({ mode: 'open' });
+    const sh = new CSSStyleSheet(); sh.replaceSync(PD_CSS); sr.adoptedStyleSheets = [sh];
+    const body = secs.filter(([, x, y]) => x || y).map(([lab, x, y]) => { const d = pdDiffHtml(x, y); return `<div class="sc"><h4>${esc(lab)}</h4>${d.changed ? `<div class="tags">${d.html}</div>` : '<div class="same">바뀐 것 없음</div>'}</div>`; }).join('');
+    sr.innerHTML = `<div class="ov"><div class="bx" role="dialog" aria-modal="true" aria-label="프롬프트 비교"><div class="hd"><b>프롬프트 비교</b><span class="lg"><i class="del">빠짐</i><i class="add">새로 생김</i><i class="w">가중치 바뀜</i></span><span class="g"></span><button type="button" data-x>닫기</button></div>
+      <div class="bdy"><div class="ab"><div>이전: ${esc(meta(a))}</div><div>나중: ${esc(meta(b))}</div></div>${body}</div></div></div>`;
+    document.documentElement.appendChild(host);
+    const close = () => { host.remove(); removeEventListener('keydown', onKey, true); };
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    sr.querySelector('[data-x]').addEventListener('click', close);
+    sr.querySelector('.ov').addEventListener('mousedown', (e) => { if (e.target === e.currentTarget) close(); });
+    addEventListener('keydown', onKey, true);
   }
 
   /* ---------------- 사전 ---------------- */
@@ -6347,12 +6539,13 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
   /* ---------- 새 기능 알림: 버전이 바뀐 뒤 처음 열면 한 번 토스트 ----------
    * 저장: chrome.storage.local 'seenVersion'. 다음 업데이트 때는 WHATS_NEW 의 버전 · 내용만 바꾸면 됨 */
   const WHATS_NEW = {
-    ver: '1.10.22',
+    ver: '1.10.23',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     // 짧게: 버전마다 눈에 띄는 것만 한두 줄 (자잘한 수정은 '그 밖에 N가지'로 묶음)
     notes: [
+      ['1.10.23', ['청크 칩 뒤에 친 글자가 칩 앞으로 들어가던 문제 수정', '캐릭터를 더할 때 성별 메뉴가 깜빡이던 문제 수정', '캐릭터 탭: 폴더 · 캐릭터 색 지정', '캐릭터 세트(장면 프리셋) 저장 · 바꿔 끼우기', '기록 두 개 프롬프트 비교', 'NovelAI 화면이 바뀌면 깨지는 대신 그 기능만 잠시 꺼요']],
       ['1.10.22', ['확장 편집칸도 Enter 로 생성 · Shift+Enter 로 줄바꿈', '캐릭터마다 Ctrl+Z 기록이 따로 남아요 (다른 캐릭터를 고친 뒤 돌아와도 됨)', '청크 칩을 Backspace · Delete 한 번에 지워요']],
       ['1.10.21', ['켜 둔 스크롤 줄이기는 업데이트해도 그대로 켜져 있어요', '같은 캐릭터가 목록에 하나 더 생기던 문제 수정 (이미 생긴 중복도 정리)']],
       ['1.10.19', ['캐릭터 · 청크 검색에서 한글이 낱자로 쪼개지던 문제 수정']],
