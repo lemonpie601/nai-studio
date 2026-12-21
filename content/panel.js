@@ -3250,6 +3250,8 @@ svg{flex:none;width:17px;height:17px}
 .cpk button.on{box-shadow:0 0 0 2px rgb(40,35,38),0 0 0 4px #fff}
 .cpk button.none{background:transparent;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.35);display:grid;place-items:center;font-size:12px;color:rgba(255,255,255,.6)}
 .colb{all:unset;cursor:pointer;width:18px;height:18px;border-radius:50%;flex:none;background:var(--sw,transparent);box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.35)}
+.fd .fcol{width:26px;height:26px;opacity:.55;flex:none}.fd .fcol .colb{width:13px;height:13px}.fd:hover .fcol,.fd .fcol:focus-visible{opacity:1}
+.fd .fa .ib[disabled]{opacity:.25;pointer-events:none}
 .sets{display:flex;flex-direction:column;gap:6px;margin:0 0 10px;padding:10px;border-radius:11px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.09)}
 .sets .sh{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700}
 .sets .sh .g{flex:1}
@@ -3428,6 +3430,8 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     cmBadge();
   }
   function cmBadge() { if (CM.el) { const s = CM.el.querySelector('.sync'); if (s) s.classList.toggle('on', CM.syncing); } }
+  const FUP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></svg>';
+  const FDOWN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
   // 폴더 · 캐릭터 색 (목록에서 구분하기 쉽게)
   const CM_COLORS = ['#e76f6f', '#f2a65a', '#f2d16b', '#8fd18b', '#5cc9b0', '#6bb8f2', '#7f8cf0', '#b48cf2', '#f28cc4', '#c9a27e', '#9aa4ad'];
   const ccStyle = (col) => (col ? ` style="--cc:${esc(col)}"` : '');
@@ -3505,7 +3509,8 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       const fcol = g.id ? (L.folders.find((f) => f.id === g.id) || {}).color : L.unColor;
       const fst = fcol ? ` style="--fc:${esc(fcol)}"` : '';
       return `<div class="fd${open ? ' open' : ''}" data-fid="${g.id}" data-a="fold"${fst}><span class="chev">${IC.right}</span><span class="fi">${IC.folder}</span><span class="fn">${esc(g.name)}</span><span class="fc">(${all})</span><span class="g"></span>
-        <span class="fa"><button class="ib" data-a="colf" title="폴더 색"><span class="colb" style="--sw:${esc(fcol || 'transparent')}"></span></button>${g.id ? `<button class="ib" data-a="renf" title="폴더 이름">${IC.pen}</button><button class="ib" data-a="delf" title="폴더 지우기">${IC.del}</button>` : ''}</span></div>
+        <button class="ib fcol" data-a="colf" title="폴더 색 바꾸기"><span class="colb" style="--sw:${esc(fcol || 'transparent')}"></span></button>
+        <span class="fa">${g.id ? `<button class="ib" data-a="fup" title="폴더를 위로"${L.folders[0] && L.folders[0].id === g.id ? ' disabled' : ''}>${FUP}</button><button class="ib" data-a="fdown" title="폴더를 아래로"${L.folders.length && L.folders[L.folders.length - 1].id === g.id ? ' disabled' : ''}>${FDOWN}</button><button class="ib" data-a="renf" title="폴더 이름">${IC.pen}</button><button class="ib" data-a="delf" title="폴더 지우기">${IC.del}</button>` : ''}</span></div>
         ${open && list.length ? `<div class="kids${anim}"${fst}>${list.map((c) => cmRow(c, 0, true)).join('')}</div>` : ''}`;
     }).join('');
     const listHtml = (CM.setsOpen ? cmSetsHtml() : '') + (folders || `<div class="empty">${L.chars.length ? '찾는 캐릭터가 없어요' : '아직 캐릭터가 없어요. <b>새 캐릭터</b>로 만들어 보세요'}</div>`);
@@ -3562,6 +3567,15 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
         const f = L.folders.find((x) => x.id === fid);
         cmColorPick(b, (f ? f.color : L.unColor) || '', (col) => { if (f) f.color = col || undefined; else L.unColor = col || undefined; clSave(); cmRender(); });
       }
+      return;
+    }
+    if (a === 'fup' || a === 'fdown') {
+      e.stopPropagation();
+      const fid = b.closest('[data-fid]') ? b.closest('[data-fid]').dataset.fid : '';
+      const i = L.folders.findIndex((x) => x.id === fid), j = i + (a === 'fup' ? -1 : 1);
+      if (i < 0 || j < 0 || j >= L.folders.length) return;
+      [L.folders[i], L.folders[j]] = [L.folders[j], L.folders[i]];
+      clSave(); cmRender();
       return;
     }
     if (a === 'sets') { CM.setsOpen = !CM.setsOpen; cmTop(); cmRender(); return; }
@@ -6553,12 +6567,13 @@ button:hover{background:rgba(255,255,255,.15)}`;
   /* ---------- 새 기능 알림: 버전이 바뀐 뒤 처음 열면 한 번 토스트 ----------
    * 저장: chrome.storage.local 'seenVersion'. 다음 업데이트 때는 WHATS_NEW 의 버전 · 내용만 바꾸면 됨 */
   const WHATS_NEW = {
-    ver: '1.10.25',
+    ver: '1.10.26',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     // 짧게: 버전마다 눈에 띄는 것만 한두 줄 (자잘한 수정은 '그 밖에 N가지'로 묶음)
     notes: [
+      ['1.10.26', ['폴더 이름 옆 동그라미로 폴더 색 바꾸기', '폴더 ▲▼ 로 순서 바꾸기']],
       ['1.10.25', ['캐릭터를 접었다 펼쳐도 커서가 마지막 자리(없으면 맨 끝)에 있어요']],
       ['1.10.24', ['Ctrl+Z 뒤 커서가 청크 칩 앞으로 가던 문제 수정']],
       ['1.10.23', ['청크 칩 뒤에 친 글자가 칩 앞으로 들어가던 문제 수정', '캐릭터를 더할 때 성별 메뉴가 깜빡이던 문제 수정', '캐릭터 탭: 폴더 · 캐릭터 색 지정', '캐릭터 세트(장면 프리셋) 저장 · 바꿔 끼우기', '기록 두 개 프롬프트 비교', 'NovelAI 화면이 바뀌면 깨지는 대신 그 기능만 잠시 꺼요']],
