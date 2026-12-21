@@ -3753,14 +3753,26 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
   /* ---------- 편집칸(.pe) 되돌리기 · 다시 하기 ----------
    * 칩 넣기 · 강조 · 청크 풀기처럼 코드로 내용을 바꾸면 브라우저 기본 Ctrl+Z 기록이 끊김
    * → 칸마다 내용(src)과 커서 위치를 직접 기록해 Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z / 우클릭 메뉴 실행 취소를 처리 */
-  const PE_UNDO = new WeakMap();
+  // 기록은 칸(요소)이 아니라 '어느 캐릭터의 어느 칸'에 붙임 → 목록이 다시 그려져도(다른 캐릭터를 고친 뒤 돌아와도) 그대로 이어짐
+  const PE_UNDO = new WeakMap(), PE_UNDO_K = new Map();
   const PE_UNDO_MAX = 200;
-  function peUndoState(pe) {
-    let st = PE_UNDO.get(pe);
+  function peUndoKey(pe) {
+    const ch = pe.closest('[data-id]');
+    if (ch && pe.dataset.f) return 'c:' + ch.dataset.id + ':' + pe.dataset.f;
+    if (pe.dataset.bp != null) { const h = pe.getRootNode && pe.getRootNode().host; return 'bp:' + ((h && h.id) || '') + ':' + pe.dataset.bp; }
+    return '';
+  }
+  function peUndoState(pe, ext) {
+    const k = peUndoKey(pe);
+    let st = k ? PE_UNDO_K.get(k) : PE_UNDO.get(pe);
     if (!st) {
       const [a, b, map] = peGetOffsets(pe);
       st = { stack: [{ src: map.src, a, b }], idx: 0, t: 0, busy: false, timer: 0 };
-      PE_UNDO.set(pe, st);
+      if (k) PE_UNDO_K.set(k, st); else PE_UNDO.set(pe, st);
+    } else if (ext && !st.busy) {
+      // 다른 곳(다시 그리기 · NovelAI 쪽 변경)에서 바뀐 내용이면 한 칸으로 남겨 둠 → 그 전으로도 되돌릴 수 있게
+      const cur = st.stack[st.idx], now = peSrc(pe);
+      if (cur && cur.src !== now) { st.stack.length = st.idx + 1; st.stack.push({ src: now, a: now.length, b: now.length }); st.idx++; st.t = 0; }
     }
     return st;
   }
@@ -3797,7 +3809,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
   }
   function peUndoBind(root) {
     const peOf = (e) => { const t = e.target; const n = t && (t.nodeType === 1 ? t : t.parentElement); return n && n.closest ? n.closest('.pe') : null; };
-    root.addEventListener('focusin', (e) => { const pe = peOf(e); if (pe) peUndoState(pe); });
+    root.addEventListener('focusin', (e) => { const pe = peOf(e); if (pe) peUndoState(pe, true); });
     root.addEventListener('keydown', (e) => {
       const pe = peOf(e);
       if (!pe || !(e.ctrlKey || e.metaKey) || e.altKey) return;
@@ -3822,7 +3834,8 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       const pes = new Set();
       for (const m of muts) { const n = m.target.nodeType === 1 ? m.target : m.target.parentElement; const pe = n && n.closest && n.closest('.pe'); if (pe) pes.add(pe); }
       pes.forEach((pe) => {
-        const st = PE_UNDO.get(pe);
+        const k = peUndoKey(pe);
+        const st = k ? PE_UNDO_K.get(k) : PE_UNDO.get(pe);
         if (!st || st.busy) return;
         clearTimeout(st.timer);
         st.timer = setTimeout(() => peUndoRecord(pe), 0);
@@ -4282,6 +4295,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       if (e.key === 'Escape') { e.preventDefault(); cmAcClose(); return; }
     }
     if (pe && peWeightKey(e, pe)) return;
+    if (pe && (e.key === 'Backspace' || e.key === 'Delete') && !e.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey && peChipDelete(pe, e.key === 'Backspace')) { e.preventDefault(); return; }
     // NovelAI 칸과 같게: Enter = 생성, Shift+Enter = 줄바꿈 (한글 조합 중 Enter 는 글자 확정이라 건드리지 않음)
     if (pe && e.key === 'Enter') {
       if (e.isComposing || e.keyCode === 229) return;
@@ -4289,6 +4303,30 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       if (e.shiftKey || e.altKey) { document.execCommand('insertLineBreak'); return; }
       peGenerate();
     }
+  }
+  // 커서 바로 앞(Backspace) · 뒤(Delete)가 청크 칩이면 칩을 통째로 한 번에 지움 (예전엔 두세 번 눌러야 지워지거나 글자만 지워졌음)
+  function peChipDelete(pe, back) {
+    const sel = peSel(pe);
+    if (!sel || !sel.rangeCount || !sel.isCollapsed) return false;
+    const r = sel.getRangeAt(0);
+    let node = r.startContainer, off = r.startOffset;
+    const blank = (n) => n && n.nodeType === 3 && !n.data.replace(/[\u200b\ufeff]/g, '').length;
+    let cand = null;
+    if (node.nodeType === 3) {
+      const before = node.data.slice(0, off).replace(/[\u200b\ufeff]/g, ''), after = node.data.slice(off).replace(/[\u200b\ufeff]/g, '');
+      if (back && before.length) return false;
+      if (!back && after.length) return false;
+      cand = back ? node.previousSibling : node.nextSibling;
+    } else cand = back ? node.childNodes[off - 1] : node.childNodes[off];
+    while (cand && blank(cand)) cand = back ? cand.previousSibling : cand.nextSibling;
+    if (!cand || cand.nodeType !== 1 || !cand.classList.contains('chip') || !pe.contains(cand)) return false;
+    const anchor = document.createTextNode('');
+    cand.replaceWith(anchor);
+    const nr = document.createRange();
+    nr.setStart(anchor, 0); nr.collapse(true);
+    sel.removeAllRanges(); sel.addRange(nr);
+    pe.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
   }
   function peGenerate() {
     if (typeof bpFlush === 'function') bpFlush();
@@ -6315,7 +6353,7 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     // 짧게: 버전마다 눈에 띄는 것만 한두 줄 (자잘한 수정은 '그 밖에 N가지'로 묶음)
     notes: [
-      ['1.10.22', ['확장 편집칸도 Enter 로 생성 · Shift+Enter 로 줄바꿈']],
+      ['1.10.22', ['확장 편집칸도 Enter 로 생성 · Shift+Enter 로 줄바꿈', '캐릭터마다 Ctrl+Z 기록이 따로 남아요 (다른 캐릭터를 고친 뒤 돌아와도 됨)', '청크 칩을 Backspace · Delete 한 번에 지워요']],
       ['1.10.21', ['켜 둔 스크롤 줄이기는 업데이트해도 그대로 켜져 있어요', '같은 캐릭터가 목록에 하나 더 생기던 문제 수정 (이미 생긴 중복도 정리)']],
       ['1.10.19', ['캐릭터 · 청크 검색에서 한글이 낱자로 쪼개지던 문제 수정']],
       ['1.10.18', ['Usage Boost 추가 사용량(+100%) 표시', '@ 청크 목록 깜빡임 수정']],
