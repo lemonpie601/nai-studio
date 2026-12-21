@@ -3749,7 +3749,8 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     const s = String(src || '');
     const html = s.split(/(⟦[^⟦⟧]+⟧)/).map((seg) => {
       const m = seg.match(/^⟦([^⟦⟧]+)⟧$/);
-      return m ? peChip(m[1]) : esc(seg).replace(/\n/g, '<br>');
+      // 칩 뒤에 보이지 않는 글자(\u200b)를 둠 → 칩 바로 뒤에 커서가 설 자리가 생겨, 치는 글자가 칩 앞으로 들어가지 않음
+      return m ? peChip(m[1]) + '\u200b' : esc(seg).replace(/\n/g, '<br>');
     }).join('');
     return s.endsWith('\n') ? html + '<br>' : html;
   }
@@ -4171,7 +4172,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       } else {
         flushRun();
         if (u.kind === 'br') out += '<br>';
-        else if (u.kind === 'chip') out += u.styles.length ? pmWrapStyles(peChip(u.label), u.styles) : peChip(u.label);
+        else if (u.kind === 'chip') out += (u.styles.length ? pmWrapStyles(peChip(u.label), u.styles) : peChip(u.label)) + '\u200b';
       }
     }
     flushRun();
@@ -6544,7 +6545,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     // 짧게: 버전마다 눈에 띄는 것만 한두 줄 (자잘한 수정은 '그 밖에 N가지'로 묶음)
     notes: [
-      ['1.10.23', ['캐릭터를 더할 때 성별 메뉴가 깜빡이던 문제 수정', '캐릭터 탭: 폴더 · 캐릭터 색 지정', '캐릭터 세트(장면 프리셋) 저장 · 바꿔 끼우기', '기록 두 개 프롬프트 비교', 'NovelAI 화면이 바뀌면 깨지는 대신 그 기능만 잠시 꺼요']],
+      ['1.10.23', ['청크 칩 뒤에 친 글자가 칩 앞으로 들어가던 문제 수정', '캐릭터를 더할 때 성별 메뉴가 깜빡이던 문제 수정', '캐릭터 탭: 폴더 · 캐릭터 색 지정', '캐릭터 세트(장면 프리셋) 저장 · 바꿔 끼우기', '기록 두 개 프롬프트 비교', 'NovelAI 화면이 바뀌면 깨지는 대신 그 기능만 잠시 꺼요']],
       ['1.10.22', ['확장 편집칸도 Enter 로 생성 · Shift+Enter 로 줄바꿈', '캐릭터마다 Ctrl+Z 기록이 따로 남아요 (다른 캐릭터를 고친 뒤 돌아와도 됨)', '청크 칩을 Backspace · Delete 한 번에 지워요']],
       ['1.10.21', ['켜 둔 스크롤 줄이기는 업데이트해도 그대로 켜져 있어요', '같은 캐릭터가 목록에 하나 더 생기던 문제 수정 (이미 생긴 중복도 정리)']],
       ['1.10.19', ['캐릭터 · 청크 검색에서 한글이 낱자로 쪼개지던 문제 수정']],
