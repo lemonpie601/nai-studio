@@ -2153,32 +2153,13 @@ svg{flex:none;width:18px;height:18px}
 .fd.over{background:rgba(245,243,194,.18);box-shadow:inset 0 0 0 1px rgba(245,243,194,.6)}
 .fd .chev{display:grid;opacity:.7;transition:transform .12s}.fd .chev svg{width:15px;height:15px}
 .fd.open .chev{transform:rotate(90deg)}
-.fd .fi{display:grid;color:var(--fc,#f2b84b)}.fd .fi svg{width:19px;height:19px}
+.fd .fi{display:grid;color:#f2b84b}.fd .fi svg{width:19px;height:19px}
 .fd .fn{font-size:14.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fd .fc{opacity:.5;font-size:13px}
 .fd .g{flex:1}
 .fd .fa{display:none;gap:2px}.fd:hover .fa{display:flex}
 .fd .fa .ib{width:28px;height:28px}.fd .fa svg{width:15px;height:15px}
-.kids{margin:2px 0 6px 18px;padding-left:10px;border-left:2px solid color-mix(in srgb,var(--fc,#f2b84b) 55%,transparent);display:flex;flex-direction:column;gap:6px}
-.ch[style*="--cc"]{border-left:3px solid var(--cc);background:color-mix(in srgb,var(--cc) 7%,rgba(255,255,255,.04))}
-.ch[style*="--cc"] .cn b{color:color-mix(in srgb,var(--cc) 55%,#fff)}
-.cpk{position:fixed;z-index:30;display:grid;grid-template-columns:repeat(6,22px);gap:6px;padding:9px;border-radius:11px;background:rgb(40,35,38);border:1px solid rgba(255,255,255,.14);box-shadow:0 10px 28px rgba(0,0,0,.45);animation:nf-pop .12s ease-out}
-@keyframes nf-pop{from{opacity:0;transform:translateY(-3px)}}
-.cpk button{all:unset;cursor:pointer;width:22px;height:22px;border-radius:50%;background:var(--sw);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18);transition:transform .1s}
-.cpk button:hover{transform:scale(1.15)}
-.cpk button.on{box-shadow:0 0 0 2px rgb(40,35,38),0 0 0 4px #fff}
-.cpk button.none{background:transparent;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.35);display:grid;place-items:center;font-size:12px;color:rgba(255,255,255,.6)}
-.colb{all:unset;cursor:pointer;width:18px;height:18px;border-radius:50%;flex:none;background:var(--sw,transparent);box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.35)}
-.sets{display:flex;flex-direction:column;gap:6px;margin:0 0 10px;padding:10px;border-radius:11px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.09)}
-.sets .sh{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700}
-.sets .sh .g{flex:1}
-.sets .st{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;background:rgba(255,255,255,.04);cursor:pointer}
-.sets .st:hover{background:rgba(255,255,255,.08)}
-.sets .st.on{box-shadow:inset 0 0 0 1px rgba(245,243,194,.5)}
-.sets .st b{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%}
-.sets .st small{flex:1;min-width:0;opacity:.55;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sets .st .ib{width:24px;height:24px;opacity:.6}.sets .st .ib:hover{opacity:1}.sets .st .ib svg{width:14px;height:14px}
-.sets .empty{font-size:12.5px;opacity:.55;padding:2px 2px 4px}
+.kids{margin:2px 0 6px 18px;padding-left:10px;border-left:2px solid rgba(242,184,75,.55);display:flex;flex-direction:column;gap:6px}
 .ch{border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.07)}
 .ch.drag{opacity:.4}
 .cr{display:flex;align-items:center;gap:10px;padding:8px 8px 8px 10px;cursor:grab}
@@ -3238,7 +3219,7 @@ svg{flex:none;width:17px;height:17px}
 .fd.over{background:rgba(245,243,194,.16);box-shadow:inset 0 0 0 1px rgba(245,243,194,.55)}
 .fd .chev{display:grid;opacity:.65;transition:transform .12s}.fd .chev svg{width:14px;height:14px}
 .fd.open .chev{transform:rotate(90deg)}
-.fd .fi{display:grid;color:#f2b84b}.fd .fi svg{width:18px;height:18px}
+.fd .fi{display:grid;color:var(--fc,#f2b84b)}.fd .fi svg{width:18px;height:18px}
 .fd .fn{font-size:14.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fd .fc{opacity:.5;font-size:12.5px}
 .fd .g{flex:1}
@@ -3246,7 +3227,26 @@ svg{flex:none;width:17px;height:17px}
 .ib{all:unset;cursor:pointer;width:30px;height:30px;display:grid;place-items:center;border-radius:8px;opacity:.75;flex:none}
 .ib:hover{opacity:1;background:rgba(255,255,255,.09)}
 .ib svg{width:15px;height:15px}
-.kids{margin:0 0 4px 16px;padding-left:10px;border-left:2px solid rgba(242,184,75,.5);display:flex;flex-direction:column;gap:6px}
+.kids{margin:0 0 4px 16px;padding-left:10px;border-left:2px solid color-mix(in srgb,var(--fc,#f2b84b) 50%,transparent);display:flex;flex-direction:column;gap:6px}
+.ch[style*="--cc"]{border-left:3px solid var(--cc);background:color-mix(in srgb,var(--cc) 7%,rgba(255,255,255,.04))}
+.ch[style*="--cc"] .cn b{color:color-mix(in srgb,var(--cc) 55%,#fff)}
+.cpk{position:fixed;z-index:30;display:grid;grid-template-columns:repeat(6,22px);gap:6px;padding:9px;border-radius:11px;background:rgb(40,35,38);border:1px solid rgba(255,255,255,.14);box-shadow:0 10px 28px rgba(0,0,0,.45);animation:nf-pop .12s ease-out}
+@keyframes nf-pop{from{opacity:0;transform:translateY(-3px)}}
+.cpk button{all:unset;cursor:pointer;width:22px;height:22px;border-radius:50%;background:var(--sw);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18);transition:transform .1s}
+.cpk button:hover{transform:scale(1.15)}
+.cpk button.on{box-shadow:0 0 0 2px rgb(40,35,38),0 0 0 4px #fff}
+.cpk button.none{background:transparent;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.35);display:grid;place-items:center;font-size:12px;color:rgba(255,255,255,.6)}
+.colb{all:unset;cursor:pointer;width:18px;height:18px;border-radius:50%;flex:none;background:var(--sw,transparent);box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.35)}
+.sets{display:flex;flex-direction:column;gap:6px;margin:0 0 10px;padding:10px;border-radius:11px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.09)}
+.sets .sh{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700}
+.sets .sh .g{flex:1}
+.sets .st{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;background:rgba(255,255,255,.04);cursor:pointer}
+.sets .st:hover{background:rgba(255,255,255,.08)}
+.sets .st.on{box-shadow:inset 0 0 0 1px rgba(245,243,194,.5)}
+.sets .st b{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%}
+.sets .st small{flex:1;min-width:0;opacity:.55;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sets .st .ib{width:24px;height:24px;opacity:.6}.sets .st .ib:hover{opacity:1}.sets .st .ib svg{width:14px;height:14px}
+.sets .empty{font-size:12.5px;opacity:.55;padding:2px 2px 4px}
 .ch{border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08)}
 .ch.on{border-color:rgba(245,243,194,.38);background:rgba(245,243,194,.05)}
 .ch.drag{opacity:.4}
@@ -3427,8 +3427,10 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     p.innerHTML = CM_COLORS.map((c) => `<button type="button" data-col="${c}" style="--sw:${c}" class="${c === cur ? 'on' : ''}" title="${c}"></button>`).join('') + `<button type="button" class="none${cur ? '' : ' on'}" data-col="" title="색 없음">×</button>`;
     CM.el.appendChild(p);
     const r = anchor.getBoundingClientRect(), w = p.offsetWidth, h = p.offsetHeight;
-    p.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w)) + 'px';
-    p.style.top = (r.bottom + 6 + h < innerHeight ? r.bottom + 6 : Math.max(8, r.top - 6 - h)) + 'px';
+    const x = Math.max(8, Math.min(innerWidth - w - 8, r.right - w)), y = r.bottom + 6 + h < innerHeight ? r.bottom + 6 : Math.max(8, r.top - 6 - h);
+    p.style.left = x + 'px'; p.style.top = y + 'px';
+    const got = p.getBoundingClientRect(); // 위쪽에 transform 이 있으면 fixed 기준이 달라짐 → 보정
+    if (Math.abs(got.left - x) > 1 || Math.abs(got.top - y) > 1) { p.style.left = (2 * x - got.left) + 'px'; p.style.top = (2 * y - got.top) + 'px'; }
     p.addEventListener('click', (e) => { const b = e.target.closest('[data-col]'); if (!b) return; e.stopPropagation(); p.remove(); onPick(b.dataset.col); });
     const off = (e) => { if (!e.composedPath().includes(p) && !e.composedPath().includes(anchor)) { p.remove(); removeEventListener('pointerdown', off, true); } };
     setTimeout(() => addEventListener('pointerdown', off, true), 0);
