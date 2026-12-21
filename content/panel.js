@@ -3849,9 +3849,16 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
   }
   function peOffsetToPoint(pe, off, map) {
     const { segs } = map || peWalkTokens(pe);
-    for (const sg of segs) {
+    for (let i = 0; i < segs.length; i++) {
+      const sg = segs[i];
       if (off >= sg.start && off <= sg.end) {
-        if (sg.kind === 'text') return { node: sg.node, offset: peCleanToRaw(sg.node.data, off - sg.start) };
+        // 칩 바로 뒤 자리면 칩 경계 대신 뒤따르는 글자 칸 안(보이지 않는 글자 뒤)에 커서를 둠 → 되돌리기 뒤 커서가 칩 앞으로 가지 않게
+        if (sg.kind === 'chip' && off === sg.end && off > sg.start) { const nx = segs[i + 1]; if (nx && nx.kind === 'text' && nx.start === off) continue; }
+        if (sg.kind === 'text') {
+          let raw = peCleanToRaw(sg.node.data, off - sg.start);
+          if (off === sg.start) while (raw < sg.node.data.length && sg.node.data.charCodeAt(raw) === 0x200b) raw++;
+          return { node: sg.node, offset: raw };
+        }
         const p = sg.node.parentNode;
         if (p) {
           const idx = [...p.childNodes].indexOf(sg.node);
@@ -6539,12 +6546,13 @@ button:hover{background:rgba(255,255,255,.15)}`;
   /* ---------- 새 기능 알림: 버전이 바뀐 뒤 처음 열면 한 번 토스트 ----------
    * 저장: chrome.storage.local 'seenVersion'. 다음 업데이트 때는 WHATS_NEW 의 버전 · 내용만 바꾸면 됨 */
   const WHATS_NEW = {
-    ver: '1.10.23',
+    ver: '1.10.24',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     // 짧게: 버전마다 눈에 띄는 것만 한두 줄 (자잘한 수정은 '그 밖에 N가지'로 묶음)
     notes: [
+      ['1.10.24', ['Ctrl+Z 뒤 커서가 청크 칩 앞으로 가던 문제 수정']],
       ['1.10.23', ['청크 칩 뒤에 친 글자가 칩 앞으로 들어가던 문제 수정', '캐릭터를 더할 때 성별 메뉴가 깜빡이던 문제 수정', '캐릭터 탭: 폴더 · 캐릭터 색 지정', '캐릭터 세트(장면 프리셋) 저장 · 바꿔 끼우기', '기록 두 개 프롬프트 비교', 'NovelAI 화면이 바뀌면 깨지는 대신 그 기능만 잠시 꺼요']],
       ['1.10.22', ['확장 편집칸도 Enter 로 생성 · Shift+Enter 로 줄바꿈', '캐릭터마다 Ctrl+Z 기록이 따로 남아요 (다른 캐릭터를 고친 뒤 돌아와도 됨)', '청크 칩을 Backspace · Delete 한 번에 지워요']],
       ['1.10.21', ['켜 둔 스크롤 줄이기는 업데이트해도 그대로 켜져 있어요', '같은 캐릭터가 목록에 하나 더 생기던 문제 수정 (이미 생긴 중복도 정리)']],
