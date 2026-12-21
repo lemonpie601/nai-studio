@@ -4992,8 +4992,76 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     cmFlushDirty();
     LAY.sec = ''; saveLay(); applyCompact();
   });
+  /* ---------- 자주 쓰는 해상도 (Resolution 아래 칩 줄) ----------
+   * '＋ 지금 크기 저장' 으로 담고, 칩을 누르면 NovelAI 가로 · 세로 칸에 바로 넣음. 칩 오른쪽 × 로 지움 */
+  const RES_CSS = `:host{all:initial;display:block;visibility:inherit;margin:6px 0 2px}
+.w{display:flex;flex-wrap:wrap;gap:6px;font-family:inherit}
+button{all:unset;box-sizing:border-box;cursor:pointer;height:28px;padding:0 10px;border-radius:8px;font:600 12.5px/28px system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;color:rgba(255,255,255,.85);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);display:inline-flex;align-items:center;gap:6px;transition:background .12s}
+button:hover{background:rgba(255,255,255,.12)}
+button.on{border-color:rgba(245,243,194,.6);color:#f5f3c2;background:rgba(245,243,194,.1)}
+button.add{color:rgba(255,255,255,.6);border-style:dashed}
+button i{font-style:normal;opacity:0;margin-right:-4px;padding:0 2px;border-radius:4px;transition:opacity .12s}
+button:hover i{opacity:.6}button i:hover{opacity:1!important;background:rgba(255,255,255,.15)}`;
+  let resHost = null;
+  function resInputs() {
+    const box = document.querySelector('[class*="image-gen-resolution"]');
+    const ins = box ? [...box.querySelectorAll('input[type="number"]')] : [];
+    return ins.length >= 2 ? { box, w: ins[0], h: ins[1] } : null;
+  }
+  function resSet(el, v) {
+    const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    el.focus();
+    d.set.call(el, String(v));
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    el.blur();
+  }
+  function resRender() {
+    if (!resHost) return;
+    const r = resInputs(), cur = r ? `${r.w.value}x${r.h.value}` : '';
+    const list = Array.isArray(S.resPresets) ? S.resPresets : [];
+    const sig = cur + '|' + JSON.stringify(list);
+    if (resHost.__sig === sig) return;
+    resHost.__sig = sig;
+    resHost.shadowRoot.querySelector('.w').innerHTML = list.map(([w, h], i) => `<button type="button" data-i="${i}" class="${cur === `${w}x${h}` ? 'on' : ''}" title="${w} × ${h} 로 바꾸기">${w}×${h}<i data-del="${i}" title="지우기">×</i></button>`).join('') + `<button type="button" class="add" data-add title="지금 가로 × 세로를 자주 쓰는 크기로 저장">＋ 지금 크기 저장</button>`;
+  }
+  function resMount() {
+    if (!isActive() || !location.pathname.startsWith('/image')) return;
+    const r = resInputs();
+    if (!r) return;
+    if (!resHost) {
+      resHost = document.createElement('div');
+      resHost.id = 'nai-folio-res';
+      const sr = resHost.attachShadow({ mode: 'open' });
+      const sh = new CSSStyleSheet(); sh.replaceSync(RES_CSS); sr.adoptedStyleSheets = [sh];
+      sr.innerHTML = '<div class="w"></div>';
+      sr.addEventListener('click', async (e) => {
+        const ri = resInputs();
+        const del = e.target.closest('[data-del]');
+        const list = Array.isArray(S.resPresets) ? [...S.resPresets] : [];
+        if (del) { e.stopPropagation(); list.splice(+del.dataset.del, 1); await setS({ resPresets: list }); resRender(); return; }
+        if (e.target.closest('[data-add]')) {
+          if (!ri) return;
+          const w = parseInt(ri.w.value, 10), h = parseInt(ri.h.value, 10);
+          if (!w || !h) { toast('가로 · 세로 크기를 먼저 정해 주세요', 'info'); return; }
+          if (list.some(([a, b]) => a === w && b === h)) { toast(`${w}×${h} 는 이미 있어요`, 'info', 1400); return; }
+          list.push([w, h]);
+          await setS({ resPresets: list.slice(-12) }); resRender(); toast(`${w}×${h} 를 저장했어요`, 'ok', 1200);
+          return;
+        }
+        const b = e.target.closest('[data-i]');
+        if (b && ri) { const [w, h] = list[+b.dataset.i] || []; if (w && h) { resSet(ri.w, w); resSet(ri.h, h); setTimeout(() => { resHost.__sig = ''; resRender(); }, 60); } }
+      });
+      ['keydown', 'keyup', 'keypress'].forEach((t) => resHost.addEventListener(t, (e) => e.stopPropagation()));
+    }
+    if (resHost.previousElementSibling !== r.box || !resHost.isConnected) r.box.after(resHost);
+    resRender();
+  }
+  // 직접 크기를 바꾸면 칩 강조도 따라가게
+  document.addEventListener('input', (e) => { const t = e.target; if (resHost && t && t.closest && t.closest('[class*="image-gen-resolution"]')) setTimeout(resRender, 0); }, true);
   function decorateBars() {
     applyCompact();
+    try { resMount(); } catch (e) { /* NovelAI 화면이 바뀜 */ }
     const pending = !!(pendingIt && pendingIt.status !== 'saved' && pendingIt.status !== 'saving');
     // 일하는 쪽이 아니면(다른 벌이 일하는 중) 내 버튼만 치우고 손 뗌
     if (!isActive()) { document.querySelectorAll('.nais-save').forEach((b) => { if (b.dataset.owner === ME) dropBtn(b); }); return; }
@@ -6567,12 +6635,13 @@ button:hover{background:rgba(255,255,255,.15)}`;
   /* ---------- 새 기능 알림: 버전이 바뀐 뒤 처음 열면 한 번 토스트 ----------
    * 저장: chrome.storage.local 'seenVersion'. 다음 업데이트 때는 WHATS_NEW 의 버전 · 내용만 바꾸면 됨 */
   const WHATS_NEW = {
-    ver: '1.10.26',
+    ver: '1.10.27',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     // 짧게: 버전마다 눈에 띄는 것만 한두 줄 (자잘한 수정은 '그 밖에 N가지'로 묶음)
     notes: [
+      ['1.10.27', ['Resolution 아래에서 자주 쓰는 크기를 저장하고 한 번에 바꿔요']],
       ['1.10.26', ['폴더 이름 옆 동그라미로 폴더 색 바꾸기', '폴더 ▲▼ 로 순서 바꾸기']],
       ['1.10.25', ['캐릭터를 접었다 펼쳐도 커서가 마지막 자리(없으면 맨 끝)에 있어요']],
       ['1.10.24', ['Ctrl+Z 뒤 커서가 청크 칩 앞으로 가던 문제 수정']],
