@@ -1256,17 +1256,30 @@
     // 자리를 차지하지 않게 겹쳐서 보이지 않게만 꺼냄 (메뉴가 + 위치를 기준으로 열리므로 display 는 살려야 함)
     row.style.cssText = (old || '') + ';display:flex!important;visibility:hidden!important;position:absolute!important;right:12px;top:8px;pointer-events:none';
     const hold = scrollHold(box);
+    // NovelAI 의 Female / Male / Other 메뉴가 잠깐 보였다 사라지며 깜빡이지 않게: 새로 붙는 메뉴를 그려지기 전에 투명하게
+    const added = [];
+    const mo = new MutationObserver((ms) => {
+      for (const m of ms) for (const n of m.addedNodes) {
+        if (n.nodeType !== 1 || (n.id && n.id.startsWith('nai'))) continue;
+        if (/\b(Female|Male|Other)\b/.test(n.textContent || '')) { n.style.setProperty('opacity', '0', 'important'); n.style.setProperty('pointer-events', 'none', 'important'); added.push(n); }
+      }
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
     try {
       btn.click();
       const re = new RegExp('^\\W*' + (gender || 'Other') + '\\s*$', 'i');
       let item = null;
+      const pick = (root) => [...root.querySelectorAll('*')].filter((e) => re.test(e.textContent) && !e.closest('.nf-ctabs')).pop() || null;
       for (let k = 0; k < 30 && !item; k++) {
         await new Promise((r) => setTimeout(r, 20));
-        item = [...document.querySelectorAll('body *')].filter((e) => re.test(e.textContent) && e.getClientRects().length && !e.closest('.nf-ctabs')).pop() || null;
+        for (const n of added) { item = n.isConnected ? pick(n) || (re.test(n.textContent) ? n : null) : null; if (item) break; }
+        if (!item && k > 4) item = [...document.querySelectorAll('body *')].filter((e) => re.test(e.textContent) && e.getClientRects().length && !e.closest('.nf-ctabs')).pop() || null;
       }
       if (!item) { document.body.click(); return false; }
       item.click();
     } finally {
+      mo.disconnect();
+      setTimeout(() => added.forEach((n) => { if (n.isConnected) { n.style.removeProperty('opacity'); n.style.removeProperty('pointer-events'); } }), 300);
       if (old == null) row.removeAttribute('style'); else row.setAttribute('style', old);
       if (restoreBox) restoreBox();
     }
@@ -6531,7 +6544,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     // 짧게: 버전마다 눈에 띄는 것만 한두 줄 (자잘한 수정은 '그 밖에 N가지'로 묶음)
     notes: [
-      ['1.10.23', ['캐릭터 탭: 폴더 · 캐릭터 색 지정', '캐릭터 세트(장면 프리셋) 저장 · 바꿔 끼우기', '기록 두 개 프롬프트 비교', 'NovelAI 화면이 바뀌면 깨지는 대신 그 기능만 잠시 꺼요']],
+      ['1.10.23', ['캐릭터를 더할 때 성별 메뉴가 깜빡이던 문제 수정', '캐릭터 탭: 폴더 · 캐릭터 색 지정', '캐릭터 세트(장면 프리셋) 저장 · 바꿔 끼우기', '기록 두 개 프롬프트 비교', 'NovelAI 화면이 바뀌면 깨지는 대신 그 기능만 잠시 꺼요']],
       ['1.10.22', ['확장 편집칸도 Enter 로 생성 · Shift+Enter 로 줄바꿈', '캐릭터마다 Ctrl+Z 기록이 따로 남아요 (다른 캐릭터를 고친 뒤 돌아와도 됨)', '청크 칩을 Backspace · Delete 한 번에 지워요']],
       ['1.10.21', ['켜 둔 스크롤 줄이기는 업데이트해도 그대로 켜져 있어요', '같은 캐릭터가 목록에 하나 더 생기던 문제 수정 (이미 생긴 중복도 정리)']],
       ['1.10.19', ['캐릭터 · 청크 검색에서 한글이 낱자로 쪼개지던 문제 수정']],
