@@ -982,10 +982,10 @@
 .nf-backdrop{display:none}
 [data-nf-open="1"] .nf-backdrop{display:block;position:absolute;inset:0;z-index:15;background:rgba(0,0,0,.46);backdrop-filter:blur(2px);cursor:pointer;animation:nf-fade-in .18s ease-out}
 .nf-sresize{display:none}
-[data-nf-open="1"] .nf-sresize{display:flex;align-items:center;justify-content:center;position:absolute;left:8px;right:8px;bottom:calc(var(--nf-sbot,8px) + var(--nf-smax,520px) - 18px);height:18px;z-index:25;cursor:ns-resize;touch-action:none;border-radius:16px 16px 0 0;animation:nf-fade-in .2s ease-out}
+[data-nf-open="1"] .nf-sresize{display:flex;align-items:center;justify-content:center;position:absolute;left:calc(50% - 70px);width:140px;bottom:calc(var(--nf-sbot,8px) + var(--nf-smax,520px) - 18px);height:18px;z-index:25;cursor:ns-resize;touch-action:none;border-radius:16px 16px 0 0;animation:nf-fade-in .2s ease-out}
 .nf-sresize::after{content:"";width:44px;height:4px;border-radius:99px;background:rgba(255,255,255,.24);transition:background .16s,width .16s}
 .nf-sresize:hover::after,.nf-sresize.drag::after{background:rgba(245,243,194,.7);width:64px}
-[data-nf-wrap] > [data-nf-sec="1"]{position:absolute!important;left:8px;right:8px;bottom:var(--nf-sbot,8px);width:auto!important;max-width:none!important;margin:0!important;z-index:20;flex:none;height:var(--nf-smax,520px);max-height:calc(100% - var(--nf-sbot,8px) - 8px);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;background:var(--nf-bg,rgb(25,22,26));border:1px solid rgba(255,255,255,.16);border-radius:16px;padding:20px 14px 14px;box-shadow:0 -18px 44px -10px rgba(0,0,0,.85),0 0 0 1px rgba(0,0,0,.45);animation:nf-sheet-in .22s cubic-bezier(.22,1,.36,1)}
+[data-nf-wrap] > [data-nf-sec="1"]{position:absolute!important;left:8px;right:8px;bottom:var(--nf-sbot,8px);width:auto!important;max-width:none!important;margin:0!important;z-index:20;flex:none;height:var(--nf-smax,520px);max-height:calc(100% - var(--nf-sbot,8px) - 8px);overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable;overscroll-behavior:contain;scrollbar-width:thin;background:var(--nf-bg,rgb(25,22,26));border:1px solid rgba(255,255,255,.16);border-radius:16px;padding:20px 14px 14px;box-shadow:0 -18px 44px -10px rgba(0,0,0,.85),0 0 0 1px rgba(0,0,0,.45);animation:nf-sheet-in .22s cubic-bezier(.22,1,.36,1)}
 [data-nf-wrap] > .image-gen-model-mode-row[data-nf-sec="1"]{height:auto!important;bottom:calc(var(--nf-sbot,8px) + var(--nf-smax2,460px))!important;overflow:visible!important;z-index:22!important;border-radius:16px 16px 0 0;border-bottom:1px solid rgba(255,255,255,.08);margin-bottom:0!important;padding:20px 12px 8px!important;box-shadow:0 -18px 44px -10px rgba(0,0,0,.85)}
 [data-nf-wrap] > .image-gen-model-mode-row[data-nf-sec="1"] > div{min-width:0;flex:1 1 auto;overflow-x:auto;scrollbar-width:none}
 [data-nf-wrap] > .image-gen-model-mode-row[data-nf-sec="1"] ~ .image-gen-image-settings[data-nf-sec="1"]{height:var(--nf-smax2,460px);border-radius:0 0 16px 16px;border-top:0;padding-top:8px;box-shadow:0 12px 32px -12px rgba(0,0,0,.7)}
@@ -1246,6 +1246,8 @@
     return 'Other';
   }
   // NovelAI 의 캐릭터 + 는 성별 메뉴(Female · Male · Other)를 먼저 띄움 → 숨긴 + 를 잠깐 꺼내 누르고 메뉴에서 골라 줌
+  // 메뉴 글자는 띄어쓰기 없이 'FemaleMaleOther' 로 붙어 나옴
+  const isGenderMenu = (n) => { const t = (n.textContent || '').replace(/[^A-Za-z]/g, ''); return /^(Female|Male|Other){1,3}$/.test(t); };
   async function nativeAddChar(box, gender) {
     const row = box.querySelector('.image-gen-character-prompts-header > .nf-ctabs + div');
     const btn = row && row.querySelector('button');
@@ -1261,7 +1263,7 @@
     const mo = new MutationObserver((ms) => {
       for (const m of ms) for (const n of m.addedNodes) {
         if (n.nodeType !== 1 || (n.id && n.id.startsWith('nai'))) continue;
-        if (/\b(Female|Male|Other)\b/.test(n.textContent || '')) { n.style.setProperty('opacity', '0', 'important'); n.style.setProperty('pointer-events', 'none', 'important'); added.push(n); }
+        if (isGenderMenu(n)) { n.style.setProperty('opacity', '0', 'important'); n.style.setProperty('pointer-events', 'none', 'important'); added.push(n); }
       }
     });
     mo.observe(document.body, { childList: true, subtree: true });
@@ -1288,11 +1290,15 @@
     return cardsOf(box).length > n0;
   }
   // 왼쪽 줄 스크롤 위치를 붙잡아 두는 함수 (NovelAI 가 칸을 펼치며 스크롤을 옮기는 걸 되돌림)
+  // 사용자가 직접 스크롤하기 시작했으면(휠 · 터치 · 스크롤바 누르기) 되돌리지 않음 — 맞추는 동안 스크롤하면 제자리로 튀던 문제
+  let userScrollAt = 0;
+  ['wheel', 'touchmove', 'pointerdown'].forEach((t) => window.addEventListener(t, (e) => { if (e.isTrusted) userScrollAt = performance.now(); }, { capture: true, passive: true }));
   function scrollHold(el) {
+    const t0 = performance.now();
     let sc = el;
     while (sc && sc !== document.body && !(sc.scrollHeight > sc.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
     const top = sc && sc !== document.body ? sc.scrollTop : 0;
-    return () => { if (sc && sc !== document.body && Math.abs(sc.scrollTop - top) > 1) sc.scrollTop = top; };
+    return () => { if (userScrollAt > t0) return; if (sc && sc !== document.body && Math.abs(sc.scrollTop - top) > 1) sc.scrollTop = top; };
   }
   // 끌어서 순서 바꾸기: NovelAI 의 앞/뒤 버튼을 칸 수만큼 차례로 눌러 옮김
   async function moveChar(box, from, to) {
@@ -1433,7 +1439,12 @@
       if (ckh) list.push({ k: 'snip', name: '청크', el: ckh });
       for (const x of list) {
         const want = LAY.sec === x.k ? '1' : '0';
-        if (x.el.getAttribute('data-nf-sec') !== want) x.el.setAttribute('data-nf-sec', want);
+        if (x.el.getAttribute('data-nf-sec') !== want) {
+          // 탭을 닫으면 스크롤이 맨 위로 풀리므로 기억했다가 다시 열 때 되살림
+          if (want === '0' && x.el.getAttribute('data-nf-sec') === '1') x.el.__nfTop = x.el.scrollTop;
+          x.el.setAttribute('data-nf-sec', want);
+          if (want === '1' && x.el.__nfTop) { const top = x.el.__nfTop, at = performance.now(); x.el.scrollTop = top; requestAnimationFrame(() => { if (userScrollAt < at && x.el.scrollTop !== top) x.el.scrollTop = top; }); }
+        }
         if (x.k === 'inputs' && x.el.getAttribute('data-nf-title') !== x.name) x.el.setAttribute('data-nf-title', x.name);
         if (x.el.hasAttribute('data-nf-folded')) x.el.removeAttribute('data-nf-folded');
         const h0 = x.el.firstElementChild;
@@ -2843,7 +2854,7 @@ svg{flex:none;width:18px;height:18px}
       <label class="sr">${IC.search}<input data-r="q" placeholder="청크 검색…" spellcheck="false" value="${esc(CK.q)}"></label>
       <div class="list">${ckTreeHtml(CK.q, true)}</div>`;
     CK.el.querySelectorAll('textarea').forEach(cmSize);
-    if (sc) { sc.scrollTop = y; requestAnimationFrame(() => { if (sc) sc.scrollTop = y; }); }
+    if (sc && sc.scrollTop !== y) sc.scrollTop = y; // (한 박자 뒤에 또 맞추면 그 사이 사용자가 스크롤한 걸 되돌려 버림)
     if (focusQ) { const i = CK.el.querySelector('[data-r="q"]'); if (CK.sr.activeElement !== i) { i.focus({ preventScroll: true }); i.setSelectionRange(i.value.length, i.value.length); } }
   }
   function ckMount(par) {
@@ -3097,12 +3108,15 @@ svg{flex:none;width:18px;height:18px}
     cmBadge();
     const hold = scrollHold(box);
     try {
-      let cards = cardsOf(box);
-      let k = 0;
-      while (k < Math.min(cards.length, want.length) && charGender(cards[k]) === (want[k].gender || 'Other')) k++;
-      // 성별이 다른 칸부터 뒤는 지우고 다시 더함 (NovelAI 는 칸의 성별을 바꾸는 기능이 없음)
-      for (let n = cardsOf(box).length; n > k; n = cardsOf(box).length) {
-        const tb = ctBtn(cardsOf(box)[n - 1], 'trash');
+      // NovelAI 의 성별 아이콘은 프롬프트 글자(boy · girl)를 보고 저절로 바뀜 → 목록의 성별과 달라도 칸을 다시 만들지 않음
+      // (예전엔 다르다고 보고 켜고 끌 때마다 모든 칸을 지웠다 다시 만들어서, 성별 메뉴가 여러 번 뜨고 느렸음)
+      let cards;
+      while ((cards = cardsOf(box)).length > want.length) {
+        // 남는 칸만 지움: 목록에 없는 내용의 칸부터, 못 찾으면 맨 뒤
+        const n = cards.length, left = want.map((c) => macroRawToSrc(cmSrc(c).src));
+        let di = -1;
+        cards.forEach((cd, i) => { const f = clField(i + 1, false, cd); if (!f) return; const j = left.indexOf(pmToSrc(f)); if (j >= 0) left.splice(j, 1); else if (di < 0) di = i; });
+        const tb = ctBtn(cards[di < 0 ? n - 1 : di], 'trash');
         if (!tb) break;
         tb.click();
         for (let t = 0; t < 40 && cardsOf(box).length >= n; t++) await wait(20);
@@ -3451,8 +3465,9 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     const got = p.getBoundingClientRect(); // 위쪽에 transform 이 있으면 fixed 기준이 달라짐 → 보정
     if (Math.abs(got.left - x) > 1 || Math.abs(got.top - y) > 1) { p.style.left = (2 * x - got.left) + 'px'; p.style.top = (2 * y - got.top) + 'px'; }
     p.addEventListener('click', (e) => { const b = e.target.closest('[data-col]'); if (!b) return; e.stopPropagation(); p.remove(); onPick(b.dataset.col); });
-    const off = (e) => { if (!e.composedPath().includes(p) && !e.composedPath().includes(anchor)) { p.remove(); removeEventListener('pointerdown', off, true); } };
-    setTimeout(() => addEventListener('pointerdown', off, true), 0);
+    const bye = () => { p.remove(); removeEventListener('pointerdown', off, true); removeEventListener('scroll', bye, true); };
+    const off = (e) => { if (!p.isConnected || (!e.composedPath().includes(p) && !e.composedPath().includes(anchor))) bye(); };
+    setTimeout(() => { addEventListener('pointerdown', off, true); addEventListener('scroll', bye, true); }, 0); // 스크롤하면 색 창만 떠 있지 않게 닫음
   }
   // 캐릭터 세트(장면 프리셋): '사용 중' 묶음을 이름 붙여 저장해 두고 한 번에 바꿔 끼움
   function cmSetsHtml() {
@@ -3527,7 +3542,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     cmTop();
     const newPick = CM.el.querySelector('.pick');
     if (newPick && py) newPick.scrollTop = py;
-    if (sc) { sc.scrollTop = y; requestAnimationFrame(() => { if (sc) sc.scrollTop = y; }); }
+    if (sc && sc.scrollTop !== y) sc.scrollTop = y; // (한 박자 뒤에 또 맞추면 그 사이 사용자가 스크롤한 걸 되돌려 버림)
     if (keepFocus === 'q') { const i = CM.el.querySelector('[data-r="q"]'); i.focus({ preventScroll: true }); i.setSelectionRange(i.value.length, i.value.length); }
   }
   function cmSize(t) { t.style.height = 'auto'; t.style.height = Math.max(t.scrollHeight + 2, parseInt(t.style.minHeight, 10) || 72) + 'px'; }
@@ -6677,12 +6692,13 @@ button:hover{background:rgba(255,255,255,.15)}`;
   /* ---------- 새 기능 알림: 버전이 바뀐 뒤 처음 열면 한 번 토스트 ----------
    * 저장: chrome.storage.local 'seenVersion'. 다음 업데이트 때는 WHATS_NEW 의 버전 · 내용만 바꾸면 됨 */
   const WHATS_NEW = {
-    ver: '1.10.27',
+    ver: '1.10.28',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     // 짧게: 버전마다 눈에 띄는 것만 한두 줄 (자잘한 수정은 '그 밖에 N가지'로 묶음)
     notes: [
+      ['1.10.28', ['캐릭터 탭 스크롤바를 끌면 탭 크기가 바뀌던 문제 수정', '캐릭터를 켜고 끌 때 성별 메뉴가 뜨던 문제 수정', '탭을 닫았다 열어도 스크롤 자리 유지']],
       ['1.10.27', ['Resolution 아래에서 자주 쓰는 크기를 저장하고 한 번에 바꿔요']],
       ['1.10.26', ['폴더 이름 옆 동그라미로 폴더 색 바꾸기', '폴더를 끌어서 순서 바꾸기']],
       ['1.10.25', ['캐릭터를 접었다 펼쳐도 커서가 마지막 자리(없으면 맨 끝)에 있어요']],
