@@ -2461,6 +2461,7 @@ svg{flex:none;width:18px;height:18px}
     const prevById = new Map((Array.isArray(CK.native) ? CK.native : []).filter(Boolean).map((x) => [String(x.id), x]));
     CK.sig = sig;
     CK.native = list;
+    setTimeout(() => { try { csApply(); } catch (e) { /* noop */ } }, 0);
     // NovelAI 계정 청크가 공식 창에서 수정됐으면, 같은 id 의 옛 로컬 덮어쓰기(edits)는 지우고 프롬프트/캐릭터 칩도 자동 갱신
     const changed = [];
     let clearedEdits = false;
@@ -5220,8 +5221,231 @@ button:hover i{opacity:.6}button i:hover{opacity:1!important;background:rgba(255
     openSaveSheet(it);
   }
   // 화면이 바뀔 때마다 (너무 자주는 말고) 다시 붙이기
+  /* ---------- NovelAI 기본 청크 창(Prompt Chunks)에 하위 폴더 ----------
+   * NovelAI 는 분류 한 단계만 됨 → 분류 안에 폴더 줄을 끼워 넣고, 청크는 CSS order 로 자리만 옮겨 보여 줌
+   * (NovelAI 가 그린 요소는 옮기거나 지우지 않음 · NovelAI 에 저장된 청크도 그대로). 몇 단계든 됨
+   * 저장: chrome.storage.local 'chunkSubs' = { subs: [{ id, cat, parent, name, open }], at: { 청크id: 폴더id } } */
+  const CS = { d: null, loading: null, drag: null, pick: '' };
+  const CS_CSS = `
+.nf-csub{box-sizing:border-box;display:flex;align-items:center;gap:8px;height:30px;padding:0 8px 0 10px;border-radius:5px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);font-size:.8rem;font-weight:600;cursor:pointer;user-select:none}
+.nf-csub:hover{background:rgba(255,255,255,.12)}
+.nf-csub .cv{width:0;height:0;border-left:6px solid currentColor;border-top:4.5px solid transparent;border-bottom:4.5px solid transparent;flex:none;transition:transform .12s}
+.nf-csub.open .cv{transform:rotate(90deg)}
+.nf-csub .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nf-csub .ct{font-size:.75rem;opacity:.6}
+.nf-csub.over{outline:2px solid rgba(245,243,194,.8);outline-offset:-1px}
+.nf-csub.pick{background:rgba(245,243,194,.16);border-color:rgba(245,243,194,.6)}
+.nf-csub button,.nf-csadd{all:unset;box-sizing:border-box;cursor:pointer;display:inline-grid;place-items:center;width:20px;height:20px;border-radius:4px;opacity:.5;flex:none}
+.nf-csub button:hover,.nf-csadd:hover{opacity:1;background:rgba(255,255,255,.14)}
+.nf-csub.pick button[data-cs="pick"]{opacity:1;color:#f5f3c2}
+.nf-csub svg,.nf-csadd svg{width:14px;height:14px;display:block;pointer-events:none}
+@media (prefers-reduced-motion:reduce){.nf-csub .cv{transition:none}}`;
+  const CSI = {
+    add: SVG('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10.5v5M9.5 13h5"/>'),
+    pick: SVG('<path d="m4 12 5 5L20 6"/>'),
+    pen: SVG('<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>'),
+    del: SVG('<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>'),
+  };
+  const csNorm = (d) => ({ subs: Array.isArray(d && d.subs) ? d.subs : [], at: (d && d.at) || {} });
+  function csLoad() {
+    if (!CS.loading) CS.loading = sget('chunkSubs').then((d) => { CS.d = csNorm(d.chunkSubs); csApply(); }).catch(() => { CS.loading = null; });
+  }
+  const csSave = () => { csApply(); return sset({ chunkSubs: CS.d }).catch(() => toast('청크 폴더를 저장하지 못했어요', 'err')); };
+  try { chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.chunkSubs && CS.d) { CS.d = csNorm(ch.chunkSubs.newValue); csApply(); } }); } catch (e) { /* noop */ }
+  // 화면의 분류 · 청크를 NovelAI 청크 목록의 아이디와 짝지음 (이름을 바꿔도 폴더가 풀리지 않게)
+  function csScan() {
+    const nat = Array.isArray(CK.native) ? CK.native.filter(Boolean) : null;
+    if (!nat) return null;
+    const byId = new Map(nat.map((x) => [String(x.id), x]));
+    const seen = new Map(), out = [];
+    document.querySelectorAll('button[title="Edit Category"]').forEach((eb) => {
+      const head = eb.parentElement, group = head && head.parentElement;
+      if (!group || !group.parentElement) return;
+      const name = csLabel(head);
+      const nth = seen.get(group.parentElement) || seen.set(group.parentElement, new Map()).get(group.parentElement);
+      const i = nth.get(name) || 0; nth.set(name, i + 1);
+      const cat = nat.filter((x) => x.isCategory && String(x.label || x.name || '') === name)[i];
+      if (!cat) return;
+      const btns = [...group.querySelectorAll('button[title="Edit Chunk"]')];
+      const box = btns.length ? btns[0].parentElement.parentElement.parentElement : null;
+      const order = (cat.childOrder || []).map(String), left = new Set(order);
+      const chunks = btns.map((b, j) => {
+        const el = b.parentElement, lab = csLabel(el), fit = (id) => left.has(id) && byId.get(id) && String(byId.get(id).label || '') === lab;
+        const id = fit(order[j]) ? order[j] : order.find(fit) || '';
+        left.delete(id);
+        return { el, wrap: el.parentElement, id: id || 'L:' + lab, lab };
+      });
+      out.push({ id: String(cat.id), head, group, eb, box, chunks });
+    });
+    return out;
+  }
+  const csLabel = (el) => { const sp = [...el.children].filter((c) => c.tagName === 'SPAN' && !c.querySelector('div')); return sp.length ? sp[0].textContent.trim() : ''; };
+  const csKids = (cat, parent) => CS.d.subs.filter((x) => x.cat === cat && (x.parent || '') === parent);
+  const csRO = new WeakSet();
+  // 줄바꿈되는 청크들을 폴더 깊이만큼 들여쓰기: 줄마다 첫 청크에만 왼쪽 여백을 줌 (폭이 바뀌면 다시 계산)
+  function csIndent(box, runs) {
+    box.__nfRuns = runs;
+    const cs = getComputedStyle(box), W = box.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0), gap = parseFloat(cs.columnGap) || 0;
+    if (!(W > 60)) return;
+    const w = runs.map((r) => r.els.map((e) => e.getBoundingClientRect().width));
+    runs.forEach((r, i) => {
+      let x = 0;
+      r.els.forEach((e, j) => {
+        const start = j === 0 || x + gap + w[i][j] > W + 0.1;
+        x = start ? r.ind + w[i][j] : x + gap + w[i][j];
+        const v = start && r.ind ? r.ind + 'px' : '';
+        if (e.style.marginLeft !== v) e.style.marginLeft = v;
+      });
+    });
+  }
+  function csApply() {
+    if (!isActive() || !document.querySelector('button[title="Edit Category"]')) return;
+    if (!CS.d) { csLoad(); return; }
+    const cats = csScan();
+    if (!cats || !cats.length) { ckAsk(); return; }
+    let st = document.getElementById('nai-folio-csub-css');
+    if (!st) { st = document.createElement('style'); st.id = 'nai-folio-csub-css'; st.textContent = CS_CSS; (document.head || document.documentElement).appendChild(st); }
+    for (const c of cats) {
+      if (!c.head.querySelector(':scope > .nf-csadd')) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'nf-csadd'; b.title = '이 분류 안에 폴더 만들기'; b.innerHTML = CSI.add; b.dataset.cs = 'add';
+        c.head.insertBefore(b, c.eb);
+      }
+      if (c.head.dataset.nfCat !== c.id) c.head.dataset.nfCat = c.id;
+      if (!c.box) continue;
+      const inSub = new Map();
+      for (const k of c.chunks) {
+        const sub = CS.d.subs.find((x) => x.id === CS.d.at[k.id] && x.cat === c.id);
+        if (sub) { if (!inSub.has(sub.id)) inSub.set(sub.id, []); inSub.get(sub.id).push(k); }
+        k.sub = sub || null;
+      }
+      const setO = (el, o, hide) => { const v = String(o); if (el.style.order !== v) el.style.order = v; const d = hide ? 'none' : ''; if (el.style.display !== d) el.style.display = d; };
+      const live = new Set(), runs = [];
+      let n = 1;
+      const total = (id) => (inSub.get(id) || []).length + csKids(c.id, id).reduce((a, x) => a + total(x.id), 0);
+      const walk = (parent, depth, hidden) => {
+        for (const x of csKids(c.id, parent)) {
+          live.add(x.id);
+          let h = c.box.querySelector(`:scope > .nf-csub[data-sub="${x.id}"]`);
+          if (!h) { h = document.createElement('div'); h.dataset.sub = x.id; h.className = 'nf-csub'; c.box.appendChild(h); }
+          const cls = 'nf-csub' + (x.open !== false ? ' open' : '') + (CS.pick === x.id ? ' pick' : '');
+          if (h.className !== cls) h.className = cls;
+          const sig = x.name + '|' + total(x.id) + '|' + depth;
+          if (h.dataset.sig !== sig) {
+            h.dataset.sig = sig;
+            h.title = '누르면 접기 · 펼치기 · 청크를 끌어다 놓으면 들어가요';
+            h.innerHTML = `<span class="cv"></span><span class="nm">${esc(x.name)}</span><span class="ct">${total(x.id)}</span><button type="button" data-cs="pick" title="청크 골라 담기 (켜고 청크를 누르면 들어가고, 다시 누르면 빠져요)">${CSI.pick}</button><button type="button" data-cs="add" title="이 폴더 안에 폴더 만들기">${CSI.add}</button><button type="button" data-cs="ren" title="폴더 이름">${CSI.pen}</button><button type="button" data-cs="del" title="폴더 지우기 (청크는 남아요)">${CSI.del}</button>`;
+            h.style.flex = `0 0 calc(100% - ${depth * 14}px)`;
+            h.style.marginLeft = depth * 14 + 'px';
+          }
+          setO(h, n++, hidden);
+          const shut = hidden || x.open === false, own = inSub.get(x.id) || [];
+          // 자기 청크를 먼저, 안쪽 폴더는 그 아래에 → 청크가 늘 자기 폴더 줄 바로 밑에 붙어 섞여 보이지 않음
+          for (const k of own) setO(k.wrap, n++, shut);
+          if (!shut && own.length) runs.push({ ind: (depth + 1) * 14, els: own.map((k) => k.wrap) });
+          walk(x.id, depth + 1, shut);
+        }
+      };
+      const any = csKids(c.id, '').length > 0, loose = c.chunks.filter((k) => !k.sub);
+      for (const k of loose) setO(k.wrap, any ? n++ : '', false); // 폴더에 안 든 청크는 맨 위
+      runs.push({ ind: 0, els: loose.map((k) => k.wrap) });
+      walk('', 0, false);
+      csIndent(c.box, runs);
+      if (!csRO.has(c.box) && window.ResizeObserver) { csRO.add(c.box); new ResizeObserver(() => { if (c.box.isConnected && c.box.__nfRuns) csIndent(c.box, c.box.__nfRuns); }).observe(c.box); }
+      const own = new Set(c.chunks.map((k) => k.wrap));
+      for (const e of [...c.box.children]) {
+        if (e.classList.contains('nf-csub')) { if (!live.has(e.dataset.sub)) e.remove(); }
+        else if (!own.has(e)) { const v = any ? '9999' : ''; if (e.style.order !== v) e.style.order = v; } // NovelAI 의 맨 끝 놓는 자리
+      }
+    }
+  }
+  const CS_BTN = 'button[title="Edit Chunk"],button[title="Edit Category"]';
+  const csTouched = (ms) => ms.some((m) => [...m.addedNodes, ...m.removedNodes].some((n) => n.nodeType === 1 && !n.classList.contains('nf-csub') && n.querySelector(CS_BTN)));
+  const csFind = (el) => { // 청크 요소 → { cat, id }
+    const chip = el && el.closest && el.closest('[draggable="true"]');
+    if (!chip || !chip.querySelector(':scope > button[title="Edit Chunk"]')) return null;
+    for (const c of csScan() || []) { const k = c.chunks.find((x) => x.el === chip); if (k) return { cat: c.id, id: k.id, lab: k.lab }; }
+    return null;
+  };
+  async function csAct(btn) {
+    const a = btn.dataset.cs, h = btn.closest('.nf-csub'), x = h && CS.d && CS.d.subs.find((y) => y.id === h.dataset.sub);
+    if (!CS.d) return;
+    if (a === 'add') {
+      const head = btn.closest('[data-nf-cat]'), cat = x ? x.cat : head && head.dataset.nfCat;
+      if (!cat) return;
+      const nm = await uiPrompt(x ? `'${x.name}' 안에 만들 폴더 이름` : '새 폴더 이름', '');
+      if (!nm || !nm.trim()) return;
+      const nw = { id: uid(), cat, parent: x ? x.id : '', name: nm.trim().slice(0, 40), open: true };
+      CS.d.subs.push(nw);
+      if (x) x.open = true;
+      CS.pick = nw.id; // 만들자마자 골라 담을 수 있게
+      await csSave();
+      const c = (csScan() || []).find((y) => y.id === cat);
+      if (c && (!c.box || !c.box.getClientRects().length) && c.head.getClientRects().length) c.head.click(); // 접힌 분류면 펼쳐서 보여 줌
+      toast('폴더를 만들었어요 · 담을 청크를 누르세요 (✓ 를 다시 누르면 끝)', 'ok', 4000);
+      return;
+    }
+    if (!x) return;
+    if (a === 'pick') { CS.pick = CS.pick === x.id ? '' : x.id; if (CS.pick) { x.open = true; toast('담을 청크를 누르세요 · 다시 누르면 빠져요', 'info', 2200); } csSave(); return; }
+    if (a === 'ren') { const nm = await uiPrompt('폴더 이름', x.name); if (nm && nm.trim()) { x.name = nm.trim().slice(0, 40); csSave(); } return; }
+    if (a === 'del') {
+      if (!await uiConfirm(`'${x.name}' 폴더를 지울까요?\n안에 든 청크와 폴더는 지워지지 않고 한 단계 위로 나와요`)) return;
+      CS.d.subs.forEach((y) => { if (y.parent === x.id) y.parent = x.parent || ''; });
+      for (const id of Object.keys(CS.d.at)) if (CS.d.at[id] === x.id) { if (x.parent) CS.d.at[id] = x.parent; else delete CS.d.at[id]; }
+      CS.d.subs = CS.d.subs.filter((y) => y !== x);
+      if (CS.pick === x.id) CS.pick = '';
+      csSave();
+    }
+  }
+  // NovelAI 보다 먼저 받아야 하므로 window 에서 잡음
+  window.addEventListener('click', (e) => {
+    const t = e.target;
+    if (!t || !t.closest || !isActive()) return;
+    const b = t.closest('.nf-csub button, .nf-csadd'), h = t.closest('.nf-csub');
+    if (b || h) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (b) { csAct(b); return; }
+      const x = CS.d && CS.d.subs.find((y) => y.id === h.dataset.sub);
+      if (x) { x.open = x.open === false; csSave(); }
+      return;
+    }
+    if (!CS.pick || t.closest('button[title="Edit Chunk"]')) return;
+    const f = csFind(t), x = f && CS.d.subs.find((y) => y.id === CS.pick);
+    if (!f || !x || x.cat !== f.cat) return;
+    e.preventDefault(); e.stopImmediatePropagation(); // 고르는 중엔 프롬프트에 넣지 않음
+    if (CS.d.at[f.id] === x.id) delete CS.d.at[f.id]; else CS.d.at[f.id] = x.id;
+    csSave();
+  }, true);
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && CS.pick) { CS.pick = ''; csApply(); } }, true);
+  // 끌어다 놓기: 폴더 줄에 놓으면 담고, 분류 머리에 놓으면 폴더에서 뺌
+  window.addEventListener('dragstart', (e) => { CS.drag = isActive() && CS.d ? csFind(e.target) : null; }, true);
+  window.addEventListener('dragend', () => { CS.drag = null; document.querySelectorAll('.nf-csub.over').forEach((x) => x.classList.remove('over')); }, true);
+  const csDrop = (e) => {
+    if (!CS.drag || !e.target.closest) return null;
+    const h = e.target.closest('.nf-csub'), x = h && CS.d.subs.find((y) => y.id === h.dataset.sub);
+    if (x) return x.cat === CS.drag.cat ? { h, to: x.id } : null;
+    const hd = e.target.closest('[data-nf-cat]');
+    return hd && hd.dataset.nfCat === CS.drag.cat && CS.d.at[CS.drag.id] ? { h: null, to: '' } : null;
+  };
+  window.addEventListener('dragover', (e) => {
+    if (!CS.drag) return;
+    const d = csDrop(e);
+    document.querySelectorAll('.nf-csub.over').forEach((x) => { if (!d || x !== d.h) x.classList.remove('over'); });
+    if (!d) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    e.dataTransfer.dropEffect = 'move';
+    if (d.h) d.h.classList.add('over');
+  }, true);
+  window.addEventListener('drop', (e) => {
+    const d = CS.drag && csDrop(e);
+    if (!d) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (d.to) CS.d.at[CS.drag.id] = d.to; else delete CS.d.at[CS.drag.id];
+    csSave();
+  }, true);
+
   let barTimer = 0, pmPullT = 0;
-  const OWN_UI = '#nai-studio-host,[id^="nai-folio"],.nf-ctabs,.nf-dock,.nf-acc,.nf-stabs,.nf-backdrop,.nf-bp-modewrap,.nais-save,.nf-ucre';
+  const OWN_UI = '#nai-studio-host,[id^="nai-folio"],.nf-ctabs,.nf-dock,.nf-acc,.nf-stabs,.nf-backdrop,.nf-bp-modewrap,.nais-save,.nf-ucre,.nf-csub';
   // 바뀐 곳이 전부 글자 칸(ProseMirror) 안이거나 확장 자체 화면이면 레이아웃 전체를 다시 돌리지 않음 (입력 · 생성 중 버벅임 줄이기)
   const mutRelevant = (ms) => {
     let pmOnly = true;
@@ -5242,6 +5466,7 @@ button:hover i{opacity:.6}button i:hover{opacity:1!important;background:rgba(255
       if (!pmPullT && S.compactUI !== false && typeof BPS !== 'undefined') pmPullT = setTimeout(() => { pmPullT = 0; for (const st of Object.values(BPS)) if (st.host && st.host.isConnected && !st.dirty) bpPullOne(st); }, 250);
       return;
     }
+    if (csTouched(ms)) try { csApply(); } catch (e) { /* NovelAI 청크 창 모양이 바뀜 */ } // 그려지기 전에 바로 맞춤 (폴더가 늦게 나타나며 깜빡이지 않게)
     if (barTimer) return;
     barTimer = setTimeout(() => {
       barTimer = 0;
@@ -6692,12 +6917,13 @@ button:hover{background:rgba(255,255,255,.15)}`;
   /* ---------- 새 기능 알림: 버전이 바뀐 뒤 처음 열면 한 번 토스트 ----------
    * 저장: chrome.storage.local 'seenVersion'. 다음 업데이트 때는 WHATS_NEW 의 버전 · 내용만 바꾸면 됨 */
   const WHATS_NEW = {
-    ver: '1.10.28',
+    ver: '1.10.29',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     // 짧게: 버전마다 눈에 띄는 것만 한두 줄 (자잘한 수정은 '그 밖에 N가지'로 묶음)
     notes: [
+      ['1.10.29', ['NovelAI 기본 청크 창: 분류 안에 폴더를 여러 단계로 만들고 접기']],
       ['1.10.28', ['캐릭터 탭 스크롤바를 끌면 탭 크기가 바뀌던 문제 수정', '캐릭터를 켜고 끌 때 성별 메뉴가 뜨던 문제 수정', '탭을 닫았다 열어도 스크롤 자리 유지']],
       ['1.10.27', ['Resolution 아래에서 자주 쓰는 크기를 저장하고 한 번에 바꿔요']],
       ['1.10.26', ['폴더 이름 옆 동그라미로 폴더 색 바꾸기', '폴더를 끌어서 순서 바꾸기']],
