@@ -1,6 +1,7 @@
 import * as X from './shared.js';
 import * as N from './notion.js';
 import * as G from './drive.js';
+import { splitPrompt, squash } from './split.js';
 
 const { icon, esc, fmtBytes, fmtTime } = X;
 const TRASH = '_휴지통';
@@ -1866,6 +1867,7 @@ const notionCan = () => {
 };
 // 하는 동안 진행 표시 · 멈추기 · 결과 알림
 async function notionJob(what, total, fn, done) {
+  NT.man = null;
   Object.assign(NT, { run: true, stop: false, done: 0, total, what, err: '' });
   go('notion');
   try {
@@ -1897,18 +1899,66 @@ async function notionPics(recs) {
   const notes = (NT.cfg.notes || []).filter((x) => x.ds);
   const dirs = [...new Set(recs.map((r) => r.dirPath.split('/').filter((p) => p && !/^\d{4}([-._]?\d{1,2}){0,2}$|^\d{1,2}$/.test(p)).join(' · ')))];
   const def = (dirs.length === 1 && dirs[0]) || `메뉴 ${notes.length + 1}`;
-  const cards = N.groupPics(recs).length;
+  const cards = N.groupPics(recs).length, to = notes.some((x) => x.id === NT.toMenu) ? NT.toMenu : '';
+  NT.toMenu = '';
   let ico = N.MENU_ICONS[notes.length % N.MENU_ICONS.length];
+  const opts = Object.assign({}, N.PIC_OPTS, NT.cfg.picOpts);
+  // 그림체 나누기 — 청크 이름을 쓰고, 눌러서 고친 경계는 같은 그림체로 시작하는 다른 그림에도 · 다음에도 씀
+  const { chunkSnap = [] } = await chrome.storage.local.get('chunkSnap');
+  const open = chunkExpander(chunkSnap), chunks = chunkSnap.filter((x) => !x.isCategory && x.expansion).map((x) => ({ label: x.label, text: open(x.expansion) }));
+  const cuts = new Map(), known = (NT.cfg.styles || []).slice();
+  const cutOf = (p) => ({ chunks, known, cut: cuts.has(p) ? cuts.get(p) : null });
+  const prompts = [...new Set(recs.map((r) => r.meta && r.meta.prompt).filter(Boolean))];
+  let pi = 0;
+  const seg = (k, list) => `<div class="seg" data-o="${k}">${list.map(([v, l]) => `<button type="button" data-v="${v}" class="${String(opts[k]) === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  const row = (a, b, c) => `<div class="opt"><div class="t"><div class="a">${a}</div>${b ? `<div class="b">${b}</div>` : ''}</div>${c}</div>`;
   modal({
     title: `그림 ${recs.length}장을 노션에`,
-    body: `${notes.length ? `<div style="max-height:220px;overflow:auto;margin-bottom:4px">${notes.map((x) => `<label class="radio"><input type="radio" name="nt" value="${esc(x.id)}"><div><div class="rt">${esc(x.icon || '')} ${esc(x.name)}</div><div class="rd">이 메뉴에 이어서</div></div></label>`).join('')}</div>` : ''}
-      <label class="radio"><input type="radio" name="nt" value="" checked><div class="grow"><div class="rt">새 메뉴</div><input class="in" id="ntName" value="${esc(def)}" maxlength="80" style="margin-top:6px">
+    body: `${notes.length ? `<div style="max-height:220px;overflow:auto;margin-bottom:4px">${notes.map((x) => `<label class="radio"><input type="radio" name="nt" value="${esc(x.id)}" ${x.id === to ? 'checked' : ''}><div><div class="rt">${esc(x.icon || '')} ${esc(x.name)}</div><div class="rd">이 메뉴에 이어서</div></div></label>`).join('')}</div>` : ''}
+      <label class="radio"><input type="radio" name="nt" value="" ${to ? '' : 'checked'}><div class="grow"><div class="rt">새 메뉴</div><input class="in" id="ntName" value="${esc(def)}" maxlength="80" style="margin-top:6px">
         <div class="ntico">${N.MENU_ICONS.map((x) => `<button type="button" data-i="${x}" class="${x === ico ? 'on' : ''}">${x}</button>`).join('')}</div></div></label>
       <p class="cnt" style="margin:8px 0 0">카드 ${cards}장이 돼요${cards < recs.length ? ' (프롬프트가 같은 그림은 한 카드로)' : ''}. 노션은 노골적인 성적 · 폭력 그림을 올리는 걸 금지해요.</p>
+      <div class="ntopts">
+        ${row('그림체 (작태조합 · 퀄리티)', '', seg('style', [['split', '따로 칸으로'], ['drop', '빼기'], ['keep', '안 나누기']]))}
+        ${row('네거티브', '', seg('neg', [['fold', '접어서 넣기'], ['drop', '빼기']]))}
+        ${row('캐릭터 프롬프트', '', seg('chars', [['true', '넣기'], ['false', '빼기']]))}
+        ${row('시드 · 스텝 같은 생성 정보', '', seg('info', [['true', '넣기'], ['false', '빼기']]))}
+        <div class="cnt" id="ntHide" hidden>빼기를 고르면 그림 파일 안에 숨어 있는 프롬프트와 파일 이름도 같이 지워서 올려요.</div>
+        ${prompts.length ? '<div id="ntSplit"></div>' : ''}
+      </div>
       ${risk.length ? `<label class="ntrisk"><input type="checkbox" id="ntRisk" checked><span>프롬프트에 노골적인 낱말이 있는 <b>${risk.length}장</b>은 빼고 올리기</span></label>` : ''}`,
     actions: [{ label: '취소', act: 'close' }, { label: `${icon('upload')} 올리기`, cls: 'pri', act: 'go' }],
     onMount(m) {
+      m.el.classList.add('wide');
       const pickNew = () => { $('input[name="nt"][value=""]', m.el).checked = true; };
+      const box = $('#ntSplit', m.el);
+      const draw = () => {
+        $('#ntHide', m.el).hidden = !N.hides(opts);
+        if (!box) return;
+        box.hidden = opts.style === 'keep';
+        const p = prompts[pi], s = splitPrompt(p, cutOf(p));
+        const y = box.querySelector('.ntsp') ? box.querySelector('.ntsp').scrollTop : 0;
+        box.innerHTML = `<div class="row" style="margin:10px 0 6px"><span class="cnt">색칠된 곳이 그림체예요${s.name && opts.style !== 'drop' ? ` (${esc(s.name)})` : ''}. 틀리면 그림체의 <b>마지막 낱말</b>을 눌러 고치세요</span><span class="grow"></span>
+            ${cuts.has(p) ? '<button type="button" class="btn sm ghost" data-sp="auto">자동으로</button>' : ''}<button type="button" class="btn sm ghost" data-sp="none">그림체 없음</button>
+            ${prompts.length > 1 ? `<button type="button" class="ib" data-sp="-1" title="이전">${icon('left')}</button><span class="cnt">${pi + 1} / ${prompts.length}</span><button type="button" class="ib" data-sp="1" title="다음">${icon('right')}</button>` : ''}</div>
+          <div class="ntsp ${opts.style === 'drop' ? 'drop' : ''}">${s.units.map((u, i) => `<span data-u="${i}" class="${s.mark[i] ? 'st' : ''}">${esc(u)}</span>`).join('')}</div>`;
+        box.querySelector('.ntsp').scrollTop = y;
+      };
+      const setCut = (c) => {
+        const p = prompts[pi];
+        cuts.set(p, c);
+        // 같은 그림체로 시작하는 다른 프롬프트도 같이
+        const st = squash(splitPrompt(p, { cut: c }).units.slice(0, c).join(''));
+        if (st.length > 20) { const i = known.indexOf(st); if (i >= 0) known.splice(i, 1); known.unshift(st); known.length = Math.min(known.length, 30); }
+        draw();
+      };
+      m.el.addEventListener('click', (e) => {
+        const o = e.target.closest('[data-o] [data-v]'), u = e.target.closest('[data-u]'), b = e.target.closest('[data-sp]');
+        if (o) { const k = o.closest('[data-o]').dataset.o, v = o.dataset.v; opts[k] = v === 'true' ? true : v === 'false' ? false : v; o.parentElement.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === o)); draw(); }
+        else if (u) setCut(+u.dataset.u + 1);
+        else if (b) { const a = b.dataset.sp; if (a === 'auto') { cuts.delete(prompts[pi]); draw(); } else if (a === 'none') { cuts.set(prompts[pi], 0); draw(); } else { pi = (pi + +a + prompts.length) % prompts.length; draw(); } }
+      });
+      draw();
       $('#ntName', m.el).addEventListener('focus', pickNew);
       $('.ntico', m.el).addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (!b) return; e.preventDefault(); ico = b.dataset.i; pickNew(); m.el.querySelectorAll('.ntico button').forEach((x) => x.classList.toggle('on', x === b)); });
     },
@@ -1919,9 +1969,10 @@ async function notionPics(recs) {
       if (!use.length) { toast('올릴 그림이 남지 않았어요', 'info'); return; }
       m.close();
       exitPick();
+      await N.patchNotion({ picOpts: opts, styles: known });
       const { chars } = await notionChars();
       const list = use.slice().sort((a, b) => a.mtime - b.mtime);
-      await notionJob('메뉴', list.length, (o) => N.addPictures({ note: id ? { id } : { name, icon: ico }, chars, recs: list.map((r) => ({ path: r.path, name: r.name, meta: r.meta, file: () => r.handle.getFile() })), ...o }), (r) => [`노션: ${[r.ok && `${r.ok}장을 카드 ${r.cards}장으로 올림`, r.dup && `${r.dup}장은 이미 있음`, r.fail && `${r.fail}장 실패`].filter(Boolean).join(' · ') || '올린 그림이 없어요'}`, r.fail ? r.why : r.tabs && r.tabs.length ? `그림은 다 올라갔는데 탭 ${r.tabs.join(', ')} 은 못 만들었어요. 노션에서 직접 더할 수 있어요` : '']);
+      await notionJob('메뉴', list.length, (o) => N.addPictures({ note: id ? { id } : { name, icon: ico }, chars, opts, cutOf, recs: list.map((r) => ({ path: r.path, name: r.name, meta: r.meta, file: () => r.handle.getFile() })), ...o }), (r) => [`노션: ${[r.ok && `${r.ok}장을 카드 ${r.cards}장으로 올림`, r.dup && `${r.dup}장은 이미 있음`, r.fail && `${r.fail}장 실패`].filter(Boolean).join(' · ') || '올린 그림이 없어요'}`, r.fail ? r.why : r.tabs && r.tabs.length ? `그림은 다 올라갔는데 탭 ${r.tabs.join(', ')} 은 못 만들었어요. 노션에서 직접 더할 수 있어요` : '']);
     },
   });
 }
@@ -1949,15 +2000,17 @@ async function notionBook() {
     title: '캐릭터 도감에 넣을 캐릭터',
     body: `<div class="row" style="margin-bottom:8px"><button class="btn sm" data-b="all">모두 고르기</button><button class="btn sm" data-b="none">모두 빼기</button><span class="grow"></span><button class="btn sm" data-b="pics" disabled>대표 그림 찾는 중…</button></div>
       <div class="ntpick">${folders.map((f) => `<div class="nf"><b>${esc(f.name)}</b>${f.chars.map((c) => `<label><input type="checkbox" data-c="${esc(c.id)}" ${on(c) ? 'checked' : ''}><span class="nm">${esc(c.name)}</span><button type="button" class="pic" data-p="${esc(c.id)}" hidden title="누르면 대표 그림을 넣거나 빼요"></button></label>`).join('')}</div>`).join('')}</div>
+      <label class="row" style="margin:10px 0 0;font-size:13.5px;cursor:pointer"><input type="checkbox" id="ntBookNeg" ${pick.noNeg ? '' : 'checked'}> 네거티브도 넣기</label>
       <p class="cnt" style="margin:8px 0 0">그림은 자동으로 고른 거라 눌러서 켠 것만 올라가요.</p>`,
     actions: [{ label: '취소', act: 'close' }, { label: `${icon('upload')} ${NT.cfg.book ? '새로 고치기' : '도감 만들기'}`, cls: 'pri', act: 'go' }],
     async onAction(act, md) {
       const sel = new Set([...md.el.querySelectorAll('[data-c]:checked')].map((x) => x.dataset.c));
       if (!sel.size) { toast('넣을 캐릭터를 골라 주세요', 'info'); return; }
+      const noNeg = !$('#ntBookNeg', md.el).checked;
       md.close();
       const use = found || new Map();
-      await N.patchNotion({ bookPick: { off: chars.filter((c) => !sel.has(c.id)).map((c) => c.id), pics: [...pics] } });
-      const list = folders.map((f) => ({ ...f, chars: f.chars.filter((c) => sel.has(c.id)).map((c) => { const r = pics.has(c.id) && use.get(c.id); return { ...c, pic: r ? { key: N.recKey(r), name: r.name, file: () => r.handle.getFile() } : null }; }) })).filter((f) => f.chars.length);
+      await N.patchNotion({ bookPick: { off: chars.filter((c) => !sel.has(c.id)).map((c) => c.id), pics: [...pics], noNeg } });
+      const list = folders.map((f) => ({ ...f, chars: f.chars.filter((c) => sel.has(c.id)).map((c) => { const r = pics.has(c.id) && use.get(c.id); return { ...c, uc: noNeg ? '' : c.uc, clean: noNeg, pic: r ? { key: N.recKey(r), name: r.name, file: () => r.handle.getFile() } : null }; }) })).filter((f) => f.chars.length);
       await notionJob('캐릭터 도감', list.reduce((a, f) => a + 1 + f.chars.length, 0), (o) => N.syncCharacters(list, { ...o, pretty: NT.cfg.pretty }), (r) => [`노션 도감: ${r.made ? `${r.made}칸 새로 씀` : '바뀐 게 없어요'}${r.gone ? ` · ${r.gone}칸 뺌` : ''}`]);
     },
   });
@@ -1995,9 +2048,131 @@ async function notionChunkBook() {
     },
   });
 }
+// 메뉴 관리 화면: 카드 목록 → 고치기 · 지우기 · 번호 정리
+async function notionManage(id) {
+  if (NT.run) { toast('지금 하는 일이 끝나면 다시 눌러 주세요', 'info'); return; }
+  NT.man = { id, loading: true, sel: new Set() };
+  viewNotion();
+  try { Object.assign(NT.man, await N.openMenu(id), { loading: false }); } catch (e) { NT.man = null; NT.err = e.message; NT.cfg = await N.getNotion(); }
+  if (view === 'notion') viewNotion();
+}
+function viewNotionMenu() {
+  const M = NT.man;
+  if (M.loading) { mount(`<div class="empty"><div class="spin" style="width:30px;height:30px;margin:0 auto 16px;border-width:3px"></div>노션에서 카드를 읽는 중…</div>`); return; }
+  const m = M.menu, sel = M.sel;
+  const chips = (c) => Object.entries(c.props).flatMap(([k, v]) => (Array.isArray(v) ? v : v ? [v] : [])).slice(0, 6).map((x) => `<span>${esc(x)}</span>`).join('');
+  const w = mount(`<div class="row" style="margin-bottom:12px"><button class="btn sm ghost" data-m="back">${icon('left')} 노션</button><h2 class="ntmh">${esc(m.icon)} ${esc(m.name)}</h2><span class="cnt">카드 ${M.cards.length}장</span><span class="grow"></span>
+      <button class="btn sm" data-m="add">${icon('images')} 그림 더하기</button><button class="btn sm" data-m="ren">${icon('pencil')} 이름 · 아이콘</button><button class="btn sm" data-m="num" title="지운 자리가 빈 번호를 001 부터 다시 매겨요">번호 정리</button>
+      <a class="btn sm" href="${esc(m.url)}" target="_blank" rel="noopener">${icon('external')} 노션</a><button class="btn sm danger" data-m="trash">${icon('trash')} 메뉴 지우기</button></div>
+    ${M.cards.length ? `<div class="row" style="margin-bottom:8px"><label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" data-m="all" ${sel.size === M.cards.length ? 'checked' : ''}> 모두 고르기</label><span class="grow"></span><button class="btn sm danger" data-m="del" ${sel.size ? '' : 'disabled'}>${icon('trash')} 고른 카드 지우기${sel.size ? ` (${sel.size})` : ''}</button></div>
+    <div class="ntcards">${M.cards.map((c) => `<div class="ntc${sel.has(c.id) ? ' on' : ''}" data-c="${esc(c.id)}"><label class="ck2"><input type="checkbox" data-ck2 ${sel.has(c.id) ? 'checked' : ''} aria-label="고르기"></label><button class="ph" data-m="edit" title="고치기">${esc(c.icon || '🖼️')}</button><div class="tx"><b>${esc(c.title || '제목 없음')}</b><div class="cp">${chips(c)}</div></div><button class="ib" data-m="edit" title="고치기">${icon('pencil')}</button></div>`).join('')}</div>`
+      : '<div class="empty">카드가 없어요. 그림 더하기를 눌러 주세요</div>'}`);
+  // 작은 그림: 이 컴퓨터에서 올린 건 바로, 아니면 노션에서 하나씩
+  (async () => {
+    let far = 0;
+    for (const c of M.cards) {
+      if (NT.man !== M || !w.isConnected) return;
+      if (!c.th) {
+        const b = await N.cardThumb(c.id);
+        if (b) c.th = URL.createObjectURL(b);
+        else if (far++ < 40 && !NT.run) c.th = (await N.loadCard(c.id).catch(() => ({}))).img || '';
+      }
+      const el = w.querySelector(`[data-c="${CSS.escape(c.id)}"] .ph`);
+      if (c.th && el) { el.style.backgroundImage = `url("${c.th.replace(/"/g, '%22')}")`; el.textContent = ''; }
+    }
+  })();
+  const again = () => notionManage(m.id);
+  w.onclick = async (e) => {
+    const b = e.target.closest('[data-m]'), ck = e.target.closest('[data-ck2]');
+    if (ck) { const id = ck.closest('[data-c]').dataset.c; if (ck.checked) sel.add(id); else sel.delete(id); viewNotion(); return; }
+    if (!b) return;
+    const a = b.dataset.m;
+    if (a === 'back') { NT.man = null; viewNotion(); }
+    else if (a === 'all') { if (b.checked) M.cards.forEach((c) => sel.add(c.id)); else sel.clear(); viewNotion(); }
+    else if (a === 'add') { NT.toMenu = m.id; L.pickMode = true; go('library'); toast(`그림을 고르고 아래 막대의 노션을 누르면 '${m.name}'에 들어가요`, 'info', 4000); }
+    else if (a === 'edit') notionEdit(M, M.cards.find((c) => c.id === b.closest('[data-c]').dataset.c), again);
+    else if (a === 'ren') notionRename(m, again);
+    else if (a === 'num') await notionJob('번호 정리', M.cards.length, (o) => N.renumber(M.cards, o), (r) => [r ? `번호 ${r}개를 다시 매겼어요` : '번호가 이미 차례대로예요']).then(again);
+    else if (a === 'del') {
+      if (!await uiConfirm(`카드 ${sel.size}장을 지울까요?\n노션 휴지통으로 가서 노션에서 되살릴 수 있어요. 내 폴더의 그림은 그대로예요.`)) return;
+      await notionJob('카드 지우기', sel.size, (o) => N.trashCards([...sel], o), (r) => [`카드 ${r}장을 노션 휴지통으로 보냈어요`]);
+      again();
+    } else if (a === 'trash') {
+      if (!await uiConfirm(`'${m.name}' 메뉴와 카드 ${M.cards.length}장을 모두 지울까요?\n노션 휴지통으로 가서 노션에서 되살릴 수 있어요. 내 폴더의 그림은 그대로예요.`)) return;
+      NT.man = null;
+      await notionJob('메뉴 지우기', 1, () => N.trashMenu(m.id), () => ['메뉴를 노션 휴지통으로 보냈어요']);
+    }
+  };
+}
+function notionRename(m, done) {
+  let ico = m.icon;
+  modal({
+    title: '메뉴 이름 · 아이콘',
+    body: `<input class="in" id="nmName" value="${esc(m.name)}" maxlength="80"><div class="ntico">${[...new Set([m.icon, ...N.MENU_ICONS])].map((x) => `<button type="button" data-i="${esc(x)}" class="${x === ico ? 'on' : ''}">${esc(x)}</button>`).join('')}</div>`,
+    actions: [{ label: '취소', act: 'close' }, { label: '저장', cls: 'pri', act: 'go' }],
+    onMount(md) { $('.ntico', md.el).addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (!b) return; ico = b.dataset.i; md.el.querySelectorAll('.ntico button').forEach((x) => x.classList.toggle('on', x === b)); }); },
+    async onAction(act, md) {
+      const name = $('#nmName', md.el).value.trim();
+      if (!name) { toast('이름을 적어 주세요', 'info'); return; }
+      md.close();
+      await notionJob('메뉴 이름', 1, () => N.saveMenu(m.id, { name, icon: ico }), () => ['메뉴를 고쳤어요']);
+      done();
+    },
+  });
+}
+async function notionEdit(M, c, done) {
+  let secs = null;
+  const val = (k) => c.props[k];
+  const m = modal({
+    title: `${c.title || '카드'} 고치기`,
+    body: `<div class="nted"><label class="lbl" for="neT">제목</label><input class="in" id="neT" value="${esc(c.title)}" maxlength="150">
+        <div class="ntgrid">${M.have.map((p) => `<div><label class="lbl">${esc(p.k)}</label>${p.type === 'select' && p.k !== '그림체'
+          ? `<select class="sel" data-p="${esc(p.k)}"><option value="">없음</option>${[...new Set([...p.options, val(p.k)].filter(Boolean))].map((x) => `<option ${x === val(p.k) ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`
+          : `<input class="in" data-p="${esc(p.k)}" ${p.type === 'multi_select' ? 'data-multi placeholder="쉼표로 여러 개"' : ''} value="${esc(p.type === 'multi_select' ? (val(p.k) || []).join(', ') : val(p.k) || '')}">`}</div>`).join('')}</div>
+        <div id="neS"><div class="cnt" style="padding:14px 0">노션에서 내용을 읽는 중…</div></div>
+        <button type="button" class="btn sm" id="neAdd" style="margin-top:10px" disabled>${icon('plus')} 칸 더하기</button><span class="cnt" style="margin-left:10px">칸을 비우고 저장하면 그 칸이 지워져요</span></div>`,
+    actions: [{ label: `${icon('trash')} 카드 지우기`, cls: 'danger', act: 'del' }, { label: '취소', act: 'close' }, { label: '저장', cls: 'pri', act: 'go' }],
+    onMount(md) {
+      md.el.classList.add('wide');
+      $('#neAdd', md.el).addEventListener('click', () => {
+        $('#neS', md.el).insertAdjacentHTML('beforeend', '<div class="nea"><input class="in" data-al placeholder="칸 이름 (예: 메모, 다른 그림체)" style="margin:10px 0 6px"><textarea class="ta mono" data-at rows="3" placeholder="내용"></textarea></div>');
+        $('#neS', md.el).lastElementChild.querySelector('input').focus();
+      });
+    },
+    async onAction(act, md) {
+      if (act === 'del') {
+        if (!await uiConfirm(`'${c.title}' 카드를 지울까요?\n노션 휴지통으로 가서 노션에서 되살릴 수 있어요.`)) return;
+        md.close();
+        await notionJob('카드 지우기', 1, (o) => N.trashCards([c.id], o), () => ['카드를 노션 휴지통으로 보냈어요']);
+        done();
+        return;
+      }
+      if (!secs) { toast('내용을 다 읽은 뒤에 저장할 수 있어요', 'info'); return; }
+      const q = (s) => [...md.el.querySelectorAll(s)];
+      const next = {
+        title: $('#neT', md.el).value.trim(),
+        props: Object.fromEntries(q('[data-p]').map((x) => [x.dataset.p, x.hasAttribute('data-multi') ? x.value.split(',').map((y) => y.trim()).filter(Boolean) : x.value.trim()])),
+        texts: Object.fromEntries(q('[data-s]').map((x) => [x.dataset.s, x.value])),
+        adds: q('.nea').map((x) => ({ label: x.querySelector('[data-al]').value, text: x.querySelector('[data-at]').value })),
+      };
+      // 저장이 실패하면 쓰던 내용을 잃지 않게, 끝난 뒤에 닫음
+      md.busy = true;
+      const b = md.el.querySelector('[data-ma="go"]');
+      b.disabled = true; b.innerHTML = '<span class="spin"></span> 저장 중…';
+      try { await N.saveCard(c, secs, next); md.close(); toast('노션 카드를 고쳤어요', 'ok'); done(); } catch (e) { toast('노션: ' + e.message, 'err', 6000); md.busy = false; b.disabled = false; b.textContent = '저장'; }
+    },
+  });
+  try {
+    secs = (await N.loadCard(c.id)).sections;
+    if (!m.el.isConnected) return;
+    $('#neS', m.el).innerHTML = secs.map((s) => `<label class="lbl" style="margin-top:10px">${esc(s.label)}</label><textarea class="ta mono" data-s="${esc(s.id)}" rows="${Math.min(12, Math.max(2, s.text.split('\n').length + 1))}">${esc(s.text)}</textarea>`).join('') || '<div class="cnt" style="padding:10px 0">복사 칸이 없는 카드예요</div>';
+    $('#neAdd', m.el).disabled = false;
+  } catch (e) { if (m.el.isConnected) $('#neS', m.el).innerHTML = `<div class="nterr">${icon('alert')}<span>${esc(e.message)}</span></div>`; }
+}
 function viewNotion() {
   renderTop();
   const n = NT.cfg;
+  if (N.notionReady(n) && NT.man && !NT.run) return viewNotionMenu();
   if (!N.notionReady(n)) {
     if (!NT.token && n.token) NT.token = n.token; // 1.11.0 에서 표로 연결해 둔 경우 — 토큰은 그대로 씀
     const w = mount(`<div class="onboard">
@@ -2027,15 +2202,15 @@ function viewNotion() {
     ${NT.err && !NT.run ? `<div class="nterr" style="margin:0 0 14px">${icon('alert')}<span>${esc(NT.err)}</span></div>` : ''}
     <div class="two"><div class="col">
       <div class="card"><h3>메뉴판</h3>
-        <div class="cd">메뉴마다 갤러리 · 인원수 · 해상도 · 캐릭터 · 주의필요 · 표 탭이 생겨요. 카드를 열면 큰 그림과 프롬프트 복사 칸이 나와요.</div>
-        ${(n.notes || []).map((x) => `<div class="opt"><div class="t"><div class="a">${esc(x.icon || '📄')} ${esc(x.name)}</div>${x.ds ? '' : '<div class="b">예전 방식으로 만든 노트</div>'}</div>${link(x.url)}</div>`).join('')}
+        <div class="cd">메뉴마다 갤러리 · 인원수 · 해상도 · 캐릭터 · 그림체 · 주의필요 · 표 탭이 생겨요. 카드를 열면 큰 그림과 프롬프트 복사 칸이 나와요.</div>
+        ${(n.notes || []).map((x) => `<div class="opt"><div class="t"><div class="a">${esc(x.icon || '📄')} ${esc(x.name)}</div>${x.ds ? '' : '<div class="b">예전 방식으로 만든 노트</div>'}</div>${x.ds ? `<button class="btn sm" data-man="${esc(x.id)}" ${dis}>${icon('pencil')} 관리</button>` : ''}${link(x.url)}</div>`).join('')}
         <button class="btn pri" id="ntPick" style="margin-top:10px" ${dis}>${icon('images')} 라이브러리에서 그림 고르기</button></div>
       <div class="card"><h3>캐릭터 도감</h3>
         <div class="cd">캐릭터 목록을 폴더별로, 대표 그림과 복사 칸을 나란히 놓아요.</div>
-        <div class="row"><button class="btn pri" id="ntBook" ${dis}>${icon(n.book ? 'refresh' : 'upload')} ${n.book ? '새로 고치기' : '만들기'}</button>${n.book ? link(n.book.url) : ''}${n.book && n.book.at ? `<span class="cnt">${fmtTime(n.book.at)}</span>` : ''}</div></div>
+        <div class="row"><button class="btn pri" id="ntBook" ${dis}>${icon(n.book ? 'refresh' : 'upload')} ${n.book ? '새로 고치기' : '만들기'}</button>${n.book ? link(n.book.url) + `<button class="ib" data-delp="book" title="도감 페이지 지우기" ${dis}>${icon('trash')}</button>` : ''}${n.book && n.book.at ? `<span class="cnt">${fmtTime(n.book.at)}</span>` : ''}</div></div>
       <div class="card"><h3>청크 모음</h3>
         <div class="cd">청크를 분류와 하위 폴더 그대로 접었다 펴는 칸으로 정리해요.</div>
-        <div class="row"><button class="btn pri" id="ntChunk" ${dis}>${icon(n.chunk ? 'refresh' : 'upload')} ${n.chunk ? '새로 고치기' : '만들기'}</button>${n.chunk ? link(n.chunk.url) : ''}${n.chunk && n.chunk.at ? `<span class="cnt">${fmtTime(n.chunk.at)}</span>` : ''}</div></div>
+        <div class="row"><button class="btn pri" id="ntChunk" ${dis}>${icon(n.chunk ? 'refresh' : 'upload')} ${n.chunk ? '새로 고치기' : '만들기'}</button>${n.chunk ? link(n.chunk.url) + `<button class="ib" data-delp="chunk" title="청크 페이지 지우기" ${dis}>${icon('trash')}</button>` : ''}${n.chunk && n.chunk.at ? `<span class="cnt">${fmtTime(n.chunk.at)}</span>` : ''}</div></div>
     </div><div class="col">
       <div class="card"><h3>연결</h3>
         <div class="opt"><div class="t"><div class="a">${esc(N.NOTE_TITLE)}</div><div class="b"><span class="dotst ok"></span>${esc(n.workspace || '노션')}</div></div>${link(n.url, '노션에서 열기')}<button class="btn sm ghost" id="ntOff" ${dis}>끊기</button></div></div>
@@ -2051,6 +2226,14 @@ function viewNotion() {
   const on = (id, ev, fn) => { const el = $(id, w); if (el) el.addEventListener(ev, fn); };
   on('#ntStop', 'click', (e) => { NT.stop = true; e.target.disabled = true; e.target.textContent = '멈추는 중…'; });
   on('#ntPick', 'click', () => { L.pickMode = true; go('library'); toast('그림을 고르고 아래 막대의 노션을 눌러 주세요', 'info', 4000); });
+  w.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-man]'), d = e.target.closest('[data-delp]');
+    if (b) notionManage(b.dataset.man);
+    if (d) {
+      const nm = d.dataset.delp === 'book' ? '캐릭터 도감' : '청크 모음';
+      if (await uiConfirm(`${nm} 페이지를 지울까요?\n노션 휴지통으로 가서 노션에서 되살릴 수 있어요. 확장 안의 목록은 그대로예요.`)) notionJob(nm, 1, () => N.trashPage(d.dataset.delp), () => [`${nm} 페이지를 노션 휴지통으로 보냈어요`]);
+    }
+  });
   on('#ntBook', 'click', notionBook);
   on('#ntChunk', 'click', notionChunkBook);
   on('#ntPretty', 'change', (e) => N.patchNotion({ pretty: e.target.checked }));

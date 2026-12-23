@@ -25,7 +25,8 @@
     return true;
   }
   // 확장이 다시 켜져 새로 붙는 경우: 옛 패널이 남긴 시트 · 손잡이 · 버튼을 치움 (안 치우면 캐릭터 시트가 둘로 보이고, 눌러도 안 되는 쪽이 남음)
-  if (prev) {
+  // (확장을 새로고침하면 새 패널은 다른 세계에서 돌아 옛 패널의 표시(prev)가 안 보임 → 조건 없이 늘 치움. 처음 열 때는 치울 게 없어서 그대로 지나감)
+  {
     document.querySelectorAll('.nf-acc .image-gen-ai-settings').forEach((ais) => { if (!aiHome(ais)) { const ft = document.querySelector('.image-gen-footer'); if (ft) ft.insertBefore(ais, ft.firstChild); } });
     document.querySelectorAll('[id^="nai-folio"],.nf-acc,.nf-ctabs,.nf-pos,.nf-dock,.nf-stabs,.nf-backdrop,.nf-sresize,.nf-bp-modewrap,.nf-ucre,.nf-csub,.nf-csadd').forEach((x) => x.remove());
     document.querySelectorAll('[data-nf-cm],[data-nf-bp-hide]').forEach((x) => { x.removeAttribute('data-nf-cm'); x.removeAttribute('data-nf-bp-hide'); });
@@ -7069,7 +7070,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     // 짧게: 버전마다 눈에 띄는 것만 한두 줄 (자잘한 수정은 '그 밖에 N가지'로 묶음)
     notes: [
-      ['1.12.0', ['노션 꾸미기: 그림을 갤러리 메뉴판으로, 캐릭터 도감 · 청크 모음은 복사하기 쉬운 페이지로 (스튜디오 → 노션)', '골라서 저장: 날짜가 바뀌면 폴더 날짜도 알아서 오늘로']],
+      ['1.12.0', ['노션 꾸미기: 그림을 갤러리 메뉴판으로, 그림체 · 네거티브는 따로 두거나 빼고, 카드 고치기 · 지우기까지 (스튜디오 → 노션)', "확장을 새로고침할 때마다 '지금 크기 저장' 버튼이 늘어나던 문제 수정", '골라서 저장: 날짜가 바뀌면 폴더 날짜도 알아서 오늘로']],
       ['1.11.0', ['저장 폴더를 바꾸면 바로 새 폴더로 인식', '그림 설정을 불러온 뒤 캐릭터가 지워질 수 있던 문제 수정']],
       ['1.10.30', ['NovelAI 기본 청크 창: 폴더 밖으로 끌면 빠지게 · 폴더째 끌어 옮기기']],
       ['1.10.29', ['NovelAI 기본 청크 창: 분류 안에 폴더를 여러 단계로 만들고 접기']],

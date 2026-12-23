@@ -1,11 +1,12 @@
 // 노션 연동 — 고른 그림 · 캐릭터 · 청크를 노션에 '보기 좋고 복사하기 쉬운 페이지'로 꾸며서 올림 (표가 아니라 페이지)
 //   NAI Folio 노트 (연한 표지 · 아이콘 · 메뉴판)
-//   ├ 메뉴(여러 개): 갤러리 번호 카드 + 인원수 · 해상도 · 캐릭터 · 주의필요 탭 → 열면 큰 그림과 프롬프트 복사 칸. 프롬프트가 같은 그림은 카드 하나로
+//   ├ 메뉴(여러 개): 갤러리 번호 카드 + 인원수 · 해상도 · 캐릭터 · 그림체 · 주의필요 탭 → 열면 큰 그림과 프롬프트 복사 칸. 프롬프트가 같은 그림은 카드 하나로
 //   ├ 캐릭터 도감: 폴더 → [대표 그림 | 이름 · 복사 칸]
 //   └ 청크 모음: 분류 · 하위 폴더 그대로 접었다 펴기
 // · 자동으로 올리는 일은 없음. 스튜디오에서 고르고 누를 때만
 // · 토큰은 chrome.storage.local 'notion' 에만 두고 api.notion.com 에만 보냄 (백업 파일에는 안 들어감)
-import { convertBlob, blobKind, firstTag, modelName } from './shared.js';
+import { convertBlob, blobKind, firstTag, modelName, makeThumb } from './shared.js';
+import { splitPrompt, dropArtists } from './split.js';
 
 const API = 'https://api.notion.com/v1';
 const VER = '2026-03-11';
@@ -249,10 +250,12 @@ export async function applyTheme(theme) {
 const child = (n) => ({ type: 'page_id', page_id: n.root });
 
 /* ---------- 그림 올리기 ---------- */
-async function upload(n, blob0, name) {
+// clean: 글에서 무언가를 빼고 올릴 때 — 그림 파일 안(PNG 글자 · EXIF · 투명도에 숨긴 정보)과 파일 이름에 남은 프롬프트까지 지움
+async function upload(n, blob0, name, clean) {
   const max = Math.min(n.limit || 5 * MB, 20 * MB);
   let blob = blob0;
-  if (blobKind(blob) !== 'webp' && (n.format !== 'original' || blob.size > max)) {
+  if (clean) { blob = await convertBlob(blob, { format: 'webp', quality: 92, scale: 100, scrub: true }); name = 'image.webp'; }
+  else if (blobKind(blob) !== 'webp' && (n.format !== 'original' || blob.size > max)) {
     blob = await convertBlob(blob, { format: 'webp', quality: 90, scale: 100, scrub: false });
     name = name.replace(/\.[^.]+$/, '') + '.webp';
   }
@@ -284,10 +287,13 @@ export function groupPics(recs) {
   }
   return [...map.values()];
 }
-function cardOf(n, group, ups, who) {
-  const code = maker(n), m = group[0].meta || {};
+// 올릴 때 고르는 것. style: 'split' 따로 칸으로 | 'drop' 빼기 | 'keep' 안 나눔 · neg: 'fold' 접어서 | 'drop' 빼기
+export const PIC_OPTS = { style: 'split', neg: 'fold', chars: true, info: true };
+export const hides = (o) => o.style === 'drop' || o.neg === 'drop' || !o.chars || !o.info;
+function cardOf(n, group, ups, who, o, cutOf) {
+  const code = maker(n), m = group[0].meta || {}, sp = splitPrompt(m.prompt, cutOf(m.prompt));
   const names = [...new Set((m.chars || []).map((c) => (who(c) || {}).name).filter(Boolean))];
-  const tags = String(m.prompt || '').split(/[,\n|]/).map(firstTag).filter(Boolean).slice(0, 3).join(', ');
+  const tags = String(sp.scene || (o.style === 'drop' ? '' : m.prompt) || '').split(/[,\n|]/).map(firstTag).filter(Boolean).slice(0, 3).join(', ');
   const facts = [
     m.w && m.h ? `${m.w}×${m.h}` : '', m.modelName || (m.model ? modelName(m.model) || m.model : ''), m.steps ? `${m.steps}스텝` : '', m.scale != null && m.scale !== '' ? `가이던스 ${m.scale}` : '', m.sampler || '',
     group.some((r) => r.meta && r.meta.seed != null) ? '시드 ' + group.map((r) => r.meta && r.meta.seed).filter((x) => x != null).join(', ') : '',
@@ -296,14 +302,17 @@ function cardOf(n, group, ups, who) {
   const kids = [image(ups[0])], rest = ups.slice(1);
   if (rest.length === 1) kids.push(image(rest[0]));
   else if (rest.length) { const c = Math.min(3, rest.length), cols = Array.from({ length: c }, () => []); rest.forEach((id, i) => cols[i % c].push(image(id))); kids.push(columns(...cols.map((x) => [0, x]))); }
-  if (m.prompt) kids.push(code(m.prompt, true));
-  (m.chars || []).forEach((c, i) => { const w = who(c); if (c) kids.push(label(`캐릭터 ${i + 1}${w ? ' · ' + w.name : ''}`), code(c, true)); });
+  if (o.style === 'keep' || (o.style === 'split' && !(sp.style && sp.scene))) { if (m.prompt) kids.push(code(m.prompt, true)); } else {
+    if (o.style === 'split') kids.push(label(`🎨 그림체${sp.name ? ' · ' + sp.name : ''}`), code(sp.style, true), label('🎬 장면'));
+    if (sp.scene) kids.push(code(sp.scene, true));
+  }
+  if (o.chars) (m.chars || []).forEach((c0, i) => { const w = who(c0), c = o.style === 'drop' ? dropArtists(c0) : c0; if (c) kids.push(label(`캐릭터 ${i + 1}${w ? ' · ' + w.name : ''}`), code(c, true)); });
   const neg = [];
   if (m.neg) neg.push(code(m.neg, true));
-  (m.charNegs || []).forEach((c, i) => { if (c) neg.push(label(`캐릭터 ${i + 1}`), code(c, true)); });
-  if (neg.length) kids.push(B('toggle', { rich_text: text('네거티브', { color: 'gray' }), children: neg }));
-  if (facts) kids.push(para(facts, { color: 'gray' }));
-  return { kids: kids.slice(0, 100), props: sortOut(m, names, group[0]), name: (names.join(' · ') || tags || group[0].name.replace(/\.[^.]+$/, '')).slice(0, 100) };
+  if (o.chars) (m.charNegs || []).forEach((c, i) => { if (c) neg.push(label(`캐릭터 ${i + 1}`), code(c, true)); });
+  if (neg.length && o.neg !== 'drop') kids.push(B('toggle', { rich_text: text('네거티브', { color: 'gray' }), children: neg }));
+  if (facts && o.info) kids.push(para(facts, { color: 'gray' }));
+  return { kids: kids.slice(0, 100), props: { ...sortOut(m, names), 그림체: o.style === 'drop' ? '' : sp.name.replace(/,/g, '·').slice(0, 100) }, name: (names.join(' · ') || tags || (hides(o) ? '그림' : group[0].name.replace(/\.[^.]+$/, ''))).slice(0, 100) };
 }
 /* 카드에 붙는 색깔 칸 — 프롬프트와 크기를 읽어 자동으로 채우고, 탭(보기)도 이걸로 나눔 */
 const P_NAME = '이름';
@@ -311,6 +320,7 @@ const MENU_PROPS = {
   인원수: ['select', [['한 명', 'blue'], ['두 명', 'purple'], ['여러 명', 'orange'], ['사람 없음', 'gray']]],
   해상도: ['select', [['세로', 'green'], ['가로', 'brown'], ['정사각형', 'pink'], ['넓은 가로', 'orange'], ['긴 세로', 'blue']]],
   캐릭터: ['multi_select', []],
+  그림체: ['select', []],
   주의필요: ['select', [['안전', 'green'], ['주의', 'red']]],
   태그: ['multi_select', []],
 };
@@ -350,7 +360,7 @@ async function makeMenu(n, name, icon) {
     const look = { cover: { type: 'page_content' }, cover_aspect: 'cover' };
     const table = ((await api(n.token, 'GET', '/views?database_id=' + d.id)).results || [])[0];
     const tabs = [{ name: '갤러리', type: 'gallery', position: { type: 'start' }, configuration: { type: 'gallery', ...look, cover_size: 'medium', properties: show(P_NAME, '인원수', '해상도') } }];
-    for (const k of ['인원수', '해상도', '캐릭터', '주의필요']) tabs.push({ name: k, type: 'board', configuration: { type: 'board', group_by: { type: MENU_PROPS[k][0], property_id: id(k), sort: { type: 'manual' }, hide_empty_groups: true }, ...look, cover_size: 'small', properties: show(P_NAME) } });
+    for (const k of ['인원수', '해상도', '캐릭터', '그림체', '주의필요']) tabs.push({ name: k, type: 'board', configuration: { type: 'board', group_by: { type: MENU_PROPS[k][0], property_id: id(k), sort: { type: 'manual' }, hide_empty_groups: true }, ...look, cover_size: 'small', properties: show(P_NAME) } });
     let last = '';
     for (const v of tabs) {
       try { last = (await api(n.token, 'POST', '/views', { body: { ...base, ...(last ? { position: { type: 'after_view', view_id: last } } : {}), ...v } })).id || last; } catch (e) { failed.push(v.name); console.warn('[NAI Folio] 노션 탭', v.name, e.message); }
@@ -361,32 +371,45 @@ async function makeMenu(n, name, icon) {
 }
 // 노션에서 지우거나 이름을 바꾼 칸은 건너뜀
 const fillProps = (have, vals) => Object.fromEntries(Object.entries(vals).filter(([k, v]) => v && v.length && have[k] && have[k].type === MENU_PROPS[k][0]).map(([k, v]) => [k, MENU_PROPS[k][0] === 'select' ? { select: { name: v } } : { multi_select: v.map((x) => ({ name: x })) }]));
-// 이 메뉴의 마지막 번호 (노션에서 직접 지우거나 더했어도 맞게)
-async function lastNumber(n, ds) {
-  const r = await api(n.token, 'POST', `/data_sources/${ds}/query`, { safe: true, body: { sorts: [{ property: P_NAME, direction: 'descending' }], page_size: 100 } });
-  return Math.max(0, ...(r.results || []).map((p) => (/^\d+$/.test(titleOf(p).trim()) ? +titleOf(p) : 0)));
+// 메뉴 안의 카드 전부 (번호순)
+async function listCards(n, ds) {
+  const out = [];
+  let cur;
+  do {
+    const r = await api(n.token, 'POST', `/data_sources/${ds}/query`, { safe: true, body: Object.assign({ sorts: [{ property: 'title', direction: 'ascending' }], page_size: 100 }, cur ? { start_cursor: cur } : {}) });
+    for (const p of r.results || []) if (!p.in_trash && !p.archived) out.push({ id: p.id, url: p.url || pageUrl(p.id), title: titleOf(p), icon: (p.icon && p.icon.emoji) || '', props: Object.fromEntries(Object.entries(p.properties || {}).filter(([, v]) => v.type === 'select' || v.type === 'multi_select').map(([k, v]) => [k, v.type === 'select' ? (v.select ? v.select.name : '') : (v.multi_select || []).map((x) => x.name)])) });
+    cur = r.has_more ? r.next_cursor : null;
+  } while (cur);
+  return out;
 }
+const lastNumber = (cards) => Math.max(0, ...cards.map((c) => (/^\d+$/.test(c.title.trim()) ? +c.title : 0)));
 // note: { id } 있는 메뉴에 이어서 | { name, icon } 새 메뉴. recs: [{ path, name, meta, file() }]
-export async function addPictures({ note, recs, chars, onProgress, stopped }) {
+// opts: PIC_OPTS 모양 · cutOf(프롬프트) → splitPrompt 의 두 번째 값 (청크 이름 · 직접 고친 경계)
+export async function addPictures({ note, recs, chars, opts, cutOf = () => ({}), onProgress, stopped }) {
+  const o = Object.assign({}, PIC_OPTS, opts);
   const n = await getNotion();
   await needRoot(n);
   const st = { ok: 0, dup: 0, fail: 0, cards: 0, why: '', note: null }, who = charMatcher(chars);
   let have = Object.fromEntries(Object.entries(MENU_PROPS).map(([k, [type]]) => [k, { type }]));
+  const live = new Set(); // 지금 노션에 있는 카드 (지운 카드의 그림은 다시 올릴 수 있게)
   let menu = note.id ? (n.notes || []).find((x) => x.id === note.id && x.ds) : null, num = 0;
   if (menu) {
     const gone = async () => { await patchNotion({ notes: n.notes.filter((x) => x.id !== menu.id) }); throw new NotionError('그 메뉴는 노션에서 지워졌어요. 다른 메뉴를 골라 주세요', 'notegone'); };
     const d = await api(n.token, 'GET', '/data_sources/' + menu.ds).catch((e) => { if (e.status === 404) return null; throw e; });
     if (!d || d.in_trash || d.archived) await gone();
     have = d.properties || {};
-    num = await lastNumber(n, menu.ds);
+    const cards = await listCards(n, menu.ds);
+    num = lastNumber(cards);
+    cards.forEach((c) => live.add(c.id));
   }
   for (const group of groupPics(recs)) {
     if (stopped()) break;
     const res = await Promise.all(group.map(async (r) => {
       try {
         const f = await r.file(), sha = await shaOf(f);
-        if (menu && await dget(`${menu.id}|${sha}`)) { st.dup++; return null; }
-        return { sha, r, id: await upload(n, f, r.name) };
+        const had = menu && await dget(`${menu.id}|${sha}`);
+        if (had && (!had.page || live.has(had.page))) { st.dup++; return null; }
+        return { sha, r, f, id: await upload(n, f, r.name, hides(o)) };
       } catch (e) { st.fail++; st.why = e.message; if (fatal(e)) st.halt = true; return null; } finally { onProgress(); }
     }));
     const got = res.filter(Boolean);
@@ -397,15 +420,17 @@ export async function addPictures({ note, recs, chars, onProgress, stopped }) {
           menu = mk.menu; st.tabs = mk.failed;
           await patchNotion({ notes: [...((await getNotion()).notes || []), menu] });
         }
-        const c = cardOf(n, got.map((x) => x.r), got.map((x) => x.id), who);
-        await api(n.token, 'POST', '/pages', { body: {
+        const c = cardOf(n, got.map((x) => x.r), got.map((x) => x.id), who, o, cutOf);
+        const pg = await api(n.token, 'POST', '/pages', { body: {
           parent: { type: 'data_source_id', data_source_id: menu.ds }, icon: emoji(menu.icon || '🍮'),
           properties: { [P_NAME]: { title: text(n.title === 'name' ? c.name : String(num + 1).padStart(3, '0')) }, ...fillProps(have, c.props) },
           children: c.kids,
         } });
         num++;
         st.cards++;
-        for (const x of got) await dset(`${menu.id}|${x.sha}`, 1);
+        live.add(pg.id);
+        for (const x of got) await dset(`${menu.id}|${x.sha}`, { page: pg.id });
+        await makeThumb(got[0].f, 160).then((b) => dset('t|' + pg.id, b)).catch(() => {}); // 관리 화면용 작은 그림
         st.ok += got.length;
       } catch (e) { st.fail += got.length; st.why = e.message; if (fatal(e)) st.halt = true; }
     }
@@ -413,6 +438,94 @@ export async function addPictures({ note, recs, chars, onProgress, stopped }) {
   }
   st.note = menu;
   return st;
+}
+
+/* ---------- 관리: 메뉴와 카드 고치기 · 더하기 · 지우기 ----------
+ * 지우기는 모두 노션 휴지통으로 (노션에서 되살릴 수 있음) */
+const menuOf = (n, id) => { const m = (n.notes || []).find((x) => x.id === id && x.ds); if (!m) throw new NotionError('이 메뉴를 찾을 수 없어요', 'notegone'); return m; };
+export async function openMenu(id) {
+  const n = await getNotion(), m = menuOf(n, id);
+  let d;
+  try { d = await api(n.token, 'GET', '/data_sources/' + m.ds); } catch (e) { if (e.status !== 404) throw e; }
+  if (!d || d.in_trash || d.archived) { await patchNotion({ notes: n.notes.filter((x) => x.id !== id) }); throw new NotionError('이 메뉴는 노션에서 지워졌어요', 'notegone'); }
+  return { menu: m, cards: await listCards(n, m.ds), have: Object.entries(MENU_PROPS).filter(([k, [t]]) => d.properties[k] && d.properties[k].type === t).map(([k, [type]]) => ({ k, type, options: ((d.properties[k][type] || {}).options || []).map((x) => x.name) })) };
+}
+export async function saveMenu(id, { name, icon }) {
+  const n = await getNotion();
+  menuOf(n, id);
+  await api(n.token, 'PATCH', '/databases/' + id, { safe: true, body: { title: text(name), icon: emoji(icon) } });
+  await patchNotion({ notes: (await getNotion()).notes.map((x) => (x.id === id ? { ...x, name, icon } : x)) });
+}
+export async function trashMenu(id) {
+  const n = await getNotion();
+  await api(n.token, 'PATCH', '/databases/' + id, { safe: true, body: { in_trash: true } }).catch((e) => { if (e.status !== 404) throw e; });
+  await patchNotion({ notes: (await getNotion()).notes.filter((x) => x.id !== id) });
+}
+// field: 'book' | 'chunk'
+export async function trashPage(field) {
+  const n = await getNotion();
+  if (n[field]) await api(n.token, 'PATCH', '/pages/' + n[field].id, { safe: true, body: { in_trash: true } }).catch((e) => { if (e.status !== 404) throw e; });
+  await patchNotion({ [field]: null });
+}
+export async function trashCards(ids, { onProgress, stopped }) {
+  const n = await getNotion();
+  let done = 0;
+  for (const id of ids) {
+    if (stopped()) break;
+    await api(n.token, 'PATCH', '/pages/' + id, { safe: true, body: { in_trash: true } }).catch((e) => { if (e.status !== 404) throw e; });
+    done++;
+    onProgress();
+  }
+  return done;
+}
+// 지운 자리가 빈 번호를 001 부터 다시 (번호 카드만, 순서는 그대로)
+export async function renumber(cards, { onProgress, stopped }) {
+  const n = await getNotion();
+  let i = 0, done = 0;
+  for (const c of cards.filter((x) => /^\d+$/.test(x.title.trim())).sort((a, b) => a.title - b.title)) {
+    if (stopped()) break;
+    const t = String(++i).padStart(3, '0');
+    if (t !== c.title.trim()) { await api(n.token, 'PATCH', '/pages/' + c.id, { safe: true, body: { properties: { title: { title: text(t) } } } }); done++; }
+    onProgress();
+  }
+  return done;
+}
+export const cardThumb = (id) => dget('t|' + id).catch(() => null);
+// 카드 속 복사 칸들. 노션에서 직접 고친 것도 그대로 읽음 → [{ id, labelId, label, text }] · image: 첫 그림 주소
+export async function loadCard(id) {
+  const n = await getNotion(), out = [];
+  let img = '';
+  const walk = (kids, pre) => {
+    let lab = null;
+    for (const b of kids) {
+      if (b.type === 'code') { out.push({ id: b.id, labelId: lab ? lab.id : '', label: [pre, lab && plain(lab.paragraph.rich_text)].filter(Boolean).join(' · ') || '프롬프트', text: plain(b.code.rich_text) }); lab = null; }
+      else lab = b.type === 'paragraph' && plain(b.paragraph.rich_text).length < 60 ? b : null;
+      if (b.type === 'image' && !img) img = (b.image.file && b.image.file.url) || (b.image.external && b.image.external.url) || '';
+    }
+  };
+  const kids = await kidsOf(n.token, id);
+  walk(kids, '');
+  for (const b of kids) if (b.type === 'toggle' && b.has_children !== false) walk(await kidsOf(n.token, b.id), plain(b.toggle.rich_text));
+  return { sections: out, img };
+}
+// card: listCards 의 카드 · next: { title, props:{칸:값}, texts:{ 블록id: 새 글 }, adds:[{ label, text }] } — 바뀐 것만 보냄
+export async function saveCard(card, sections, next) {
+  const n = await getNotion(), properties = {};
+  if (next.title && next.title !== card.title) properties.title = { title: text(next.title) };
+  for (const [k, v] of Object.entries(next.props)) {
+    if (JSON.stringify(v) === JSON.stringify(card.props[k])) continue;
+    const cl = (x) => String(x).replace(/,/g, '·').trim().slice(0, 100);
+    properties[k] = Array.isArray(v) ? { multi_select: v.map(cl).filter(Boolean).map((name) => ({ name })) } : { select: cl(v) ? { name: cl(v) } : null };
+  }
+  if (Object.keys(properties).length) await api(n.token, 'PATCH', '/pages/' + card.id, { safe: true, body: { properties } });
+  for (const s of sections) {
+    const t = next.texts[s.id];
+    if (t == null || t === s.text) continue;
+    if (t.trim()) await api(n.token, 'PATCH', '/blocks/' + s.id, { safe: true, body: { code: { language: 'plain text', rich_text: text(t) } } });
+    else { await dropBlock(n, s.id); if (s.labelId) await dropBlock(n, s.labelId); } // 비우면 그 칸을 지움
+  }
+  const adds = next.adds.filter((a) => a.text.trim());
+  if (adds.length) await append(n, card.id, adds.flatMap((a) => [label(a.label.trim() || '메모'), B('code', { language: 'plain text', rich_text: text(a.text) })]));
 }
 
 /* ---------- 도감 · 청크: 바뀐 것만 고침 ----------
@@ -472,7 +585,7 @@ export function syncCharacters(folders, opt) {
           if (c.uc) body.push(label('네거티브'), code(c.uc, wide));
           const icon = c.gender === 'Female' ? '👩' : c.gender === 'Male' ? '👨' : '🙂';
           if (!c.pic) return callout(text(c.name, { bold: true }), icon, bg(c.color), body);
-          const up = await upload(n, await c.pic.file(), c.pic.name);
+          const up = await upload(n, await c.pic.file(), c.pic.name, true); // 대표 그림엔 그 그림의 프롬프트가 필요 없음
           return columns([0.3, [image(up)]], [0.7, [callout(text(c.name, { bold: true }), icon, bg(c.color)), ...body]]);
         },
       });
