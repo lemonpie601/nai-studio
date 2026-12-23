@@ -1,4 +1,5 @@
 import * as X from './shared.js';
+import * as N from './notion.js';
 
 const { icon, esc, fmtBytes, fmtTime } = X;
 const TRASH = '_휴지통';
@@ -69,6 +70,7 @@ let snippets = init.snippets || {};
 let trCacheN = Object.keys(init.trCache || {}).length;
 let stats = init.stats || { day: '', count: 0 };
 
+const NT = { cfg: await N.getNotion(), run: false, stop: false, busy: false, done: 0, total: 0, token: '', page: '', msg: '', needPage: false, gone: false };
 const F = { root: await X.getRoot(), perm: 'none' };
 if (F.root) {
   try { F.perm = await X.permState(F.root, false); } catch (e) { F.perm = 'prompt'; }
@@ -82,6 +84,7 @@ const VIEWS = {
   snippets: { icon: 'at', label: '치환', title: '치환어', desc: '프롬프트에 %이름 만 쓰면 생성할 때 저장한 내용으로 바뀌어요' },
   history: { icon: 'history', label: '기록', title: '기록', desc: '생성할 때 쓴 프롬프트와 번역이 자동으로 쌓여요' },
   dict: { icon: 'book', label: '사전', title: '번역 사전', desc: '번역기 전용 단어장 — 이 한글은 항상 이 태그로 번역돼요' },
+  notion: { icon: 'upload', label: '노션', title: '노션', desc: '저장한 그림과 프롬프트를 내 노션에 폴더 · 캐릭터별로 정리해서 올려요' },
   settings: { icon: 'sliders', label: '설정', title: '설정', desc: '저장 폴더 · 파일 이름 · 변환 · 번역' },
 };
 let view = viewFromHash();
@@ -202,7 +205,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
 
 function renderSide() {
   const today = stats.day === X.today() ? stats.count : 0;
-  const st = !F.root ? ['', '눌러서 폴더 연결'] : F.perm === 'granted' ? ['ok', '연결됨'] : ['warn', '권한 필요 · 눌러서 허용'];
+  const st = !F.root ? ['', '눌러서 폴더 연결'] : L.fail === 'gone' ? ['warn', '폴더를 찾을 수 없어요'] : F.perm === 'granted' ? ['ok', '연결됨'] : ['warn', '권한 필요 · 눌러서 허용'];
   $('#side').innerHTML = `
     <div class="side-card" data-side="folder" style="cursor:pointer" title="${F.root ? esc(F.root.name) : '폴더 연결'}">
       <div class="h">${icon('folder')} 저장 폴더</div>
@@ -216,6 +219,7 @@ function renderSide() {
   const n = (k, v) => { const el = $(`[data-n="${k}"]`); if (el) el.textContent = v || ''; };
   n('library', L.loaded ? L.files.filter((r) => !inTrash(r)).length.toLocaleString() : '');
   n('history', hist.length || '');
+  n('notion', NT.run ? `${NT.done}/${NT.total}` : '');
   n('dict', Object.keys(dict).length || '');
   n('snippets', Object.keys(snippets).length || '');
 }
@@ -233,7 +237,7 @@ function render() {
   document.querySelectorAll('.navi').forEach((b) => b.classList.toggle('on', b.dataset.v === view));
   renderSide();
   $('#view').scrollTop = 0;
-  ({ library: viewLibrary, convert: viewConvert, translate: viewTranslate, snippets: viewSnippets, history: viewHistory, dict: viewDict, settings: viewSettings }[view])();
+  ({ library: viewLibrary, convert: viewConvert, translate: viewTranslate, snippets: viewSnippets, history: viewHistory, dict: viewDict, notion: viewNotion, settings: viewSettings }[view])();
 }
 
 /* ------------------------------------------------------------------ *
@@ -242,11 +246,17 @@ function render() {
 async function connectFolder() {
   try {
     const h = await window.showDirectoryPicker({ id: 'nai-studio', mode: 'readwrite', startIn: 'downloads' });
+    let same = false;
+    try { same = !!F.root && await F.root.isSameEntry(h); } catch (e) { /* 예전 폴더가 없어짐 */ }
     await X.idbSet('kv', 'root', h);
     F.root = h;
     F.perm = 'granted';
-    await chrome.storage.local.set({ folderName: h.name, folderPerm: 'granted' });
+    // folderId: 이름이 같은 폴더('새 폴더' → 다른 곳의 '새 폴더')로 바꿔도 다른 화면이 알아차리게 연결할 때마다 새로
+    F.id = X.uid();
+    await chrome.storage.local.set(Object.assign({ folderName: h.name, folderPerm: 'granted', folderId: F.id },
+      same ? {} : { savedHashes: [], charLibSyncedAt: 0 })); // 새 폴더엔 아직 아무것도 없음 → '이미 저장함' · '마지막으로 맞춘 때' 도 처음부터
     resetLibrary();
+    if (!same) Object.assign(L, { dir: '*', day: null, q: '' }); // 예전 폴더에서 보던 자리
     toast(`${h.name} 폴더를 연결했어요. 이제 생성하면 여기로 저장돼요`, 'ok', 3500);
     go('library');
     render();
@@ -268,7 +278,8 @@ async function regrant() {
 async function disconnectFolder() {
   if (!await uiConfirm('폴더 연결을 끊을까요? 폴더 안 파일은 그대로 남아요.')) return;
   await X.idbDel('kv', 'root');
-  await chrome.storage.local.set({ folderName: '', folderPerm: 'none' });
+  F.id = '';
+  await chrome.storage.local.set({ folderName: '', folderPerm: 'none', folderId: '' });
   F.root = null;
   F.perm = 'none';
   resetLibrary();
@@ -297,8 +308,9 @@ function resetLibrary() {
 async function loadLibrary() {
   if (L.loading) return;
   L.loading = true;
+  const root = F.root;
   try {
-    const { files, dirs } = await X.listImages(F.root, {
+    const { files, dirs } = await X.listImages(root, {
       onProgress: (n) => { const el = $('#lprog'); if (el) el.textContent = n.toLocaleString(); },
     });
     const [metaIdx, pngIdx] = await Promise.all([X.idbAll('meta'), X.idbAll('pngmeta')]);
@@ -314,16 +326,23 @@ async function loadLibrary() {
         : pngIdx.has(k) && (pngIdx.get(k) || !r.side) ? pngIdx.get(k)
         : undefined;
     }
-    L.files = files;
-    L.dirs = dirs;
-    L.loaded = true;
+    if (F.root === root) {
+      L.files = files;
+      L.dirs = dirs;
+      L.loaded = true;
+    }
   } catch (e) {
+    if (F.root !== root) { /* 읽는 사이 폴더가 바뀜 → 아래에서 새 폴더로 다시 */ } else
     if (e.name === 'NotAllowedError' || e.name === 'SecurityError') {
       F.perm = 'prompt';
       chrome.storage.local.set({ folderPerm: 'prompt' });
-    } else L.fail = e.name === 'NotFoundError' ? 'gone' : e.message || String(e); // 다시 그려도 무한히 다시 읽지 않게
+    } else {
+      L.fail = e.name === 'NotFoundError' ? 'gone' : e.message || String(e); // 다시 그려도 무한히 다시 읽지 않게
+      if (L.fail === 'gone') chrome.storage.local.set({ folderPerm: 'gone' });
+    }
   }
   L.loading = false;
+  if (F.root !== root) { if (F.root && F.perm === 'granted') return loadLibrary(); render(); return; }
   if (view === 'library') render();
   renderSide();
   if (L.loaded) indexMeta();
@@ -685,6 +704,7 @@ function renderSelbar() {
       : `${n === 1 ? `<button class="btn sm" data-sa="copy">${icon('copy')} 프롬프트</button><button class="btn sm" data-sa="rename">${icon('pencil')} 이름</button>` : ''}
          <button class="btn sm pri" data-sa="convert">${icon('shield')} 메타 제거 변환</button>
          <button class="btn sm" data-sa="move">${icon('move')} 이동</button>
+         <button class="btn sm" data-sa="notion" title="고른 그림을 노션에 올리기">${icon('upload')} 노션</button>
          <button class="btn sm" data-sa="zip">${icon('zip')} ZIP</button>
          <button class="btn sm" data-sa="side" title="이미지 옆에 생성 정보 .txt / .json 만들기">${icon('file')} 정보 파일</button>
          <button class="btn sm danger" data-sa="trash">${icon('trash')} 휴지통</button>`}
@@ -700,6 +720,7 @@ function renderSelbar() {
     else if (a === 'convert') openConvertModal(recs);
     else if (a === 'move') openMoveModal(recs);
     else if (a === 'zip') zipRecs(recs);
+    else if (a === 'notion') { exitPick(); notionStart(recs); }
     else if (a === 'side') makeSidecarsBulk(recs);
     else if (a === 'trash') trashRecs(recs);
     else if (a === 'restore') restoreRecs(recs);
@@ -1789,6 +1810,139 @@ function renderDictList() {
 /* ------------------------------------------------------------------ *
  * 설정
  * ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ *
+ * 노션
+ * ------------------------------------------------------------------ */
+async function notionConnect(token, page) {
+  // 권한 물어보기는 버튼을 누른 바로 그때만 할 수 있어서 맨 먼저
+  const ok = await chrome.permissions.request({ origins: [N.NOTION_ORIGIN] }).catch(() => false);
+  if (!ok) { toast('노션에 접속하는 걸 허용해야 연결할 수 있어요', 'info', 3500); return; }
+  NT.busy = true; NT.msg = ''; viewNotion();
+  try {
+    const r = await N.connectNotion({ token, page });
+    NT.cfg = r.n; NT.token = ''; NT.page = '';
+    toast(r.made ? '노션에 그림 보관함을 만들었어요' : `전에 만든 보관함에 연결했어요 · 이미 올린 그림 ${r.known}장`, 'ok', 4000);
+    if (r.failed.length) toast(`보기 ${r.failed.length}개(${r.failed.join(', ')})는 만들지 못했어요. 노션에서 직접 더할 수 있어요`, 'info', 6000);
+  } catch (e) { NT.msg = e.message; NT.needPage = e.code === 'needpage' || e.code === 'nopage' || NT.needPage; }
+  NT.busy = false;
+  if (view === 'notion') viewNotion();
+}
+// recs 가 없으면 폴더 전체 (휴지통 · 변환 사본은 빼고)
+async function notionStart(recs) {
+  if (NT.run) { toast('이미 올리는 중이에요', 'info'); return; }
+  if (!N.notionReady(NT.cfg)) { go('notion'); toast('먼저 노션을 연결해 주세요', 'info'); return; }
+  const all = !recs;
+  if (all) {
+    if (!F.root || F.perm !== 'granted') { toast('먼저 저장 폴더를 연결해 주세요', 'info'); go('library'); return; }
+    if (!L.loaded) { toast('폴더를 읽는 중이에요…', 'info', 1500); await loadLibrary(); }
+    if (!L.loaded) { toast('폴더를 읽지 못했어요', 'err'); return; }
+    recs = L.files.filter((r) => !inTrash(r) && r.dirPath !== CONV_DIR && !r.dirPath.startsWith(CONV_DIR + '/'));
+  }
+  const seen = await N.seenSet(NT.cfg.ds);
+  const todo = recs.filter((r) => !seen.has(N.recKey(r))).sort((a, b) => a.mtime - b.mtime);
+  if (!todo.length) { toast(all ? '새로 올릴 그림이 없어요 · 노션과 맞춰져 있어요' : '고른 그림은 이미 노션에 있어요', 'ok', 3000); return; }
+  if (todo.length > 20) {
+    const min = Math.max(1, Math.round((todo.length * 1.3) / 60));
+    if (!await uiConfirm(`${todo.length.toLocaleString()}장을 노션에 올릴까요?\n그림과 프롬프트가 함께 올라가고, ${min}분쯤 걸려요. 이 탭은 열어 두세요.`)) return;
+  }
+  Object.assign(NT, { run: true, stop: false, done: 0, total: todo.length, made: 0, moved: 0, same: 0, fail: 0, why: '' });
+  go('notion');
+  try {
+    const n = await N.openStore();
+    const q = todo.slice();
+    const work = async () => {
+      for (let r; !NT.stop && (r = q.shift());) {
+        try {
+          const f = await r.handle.getFile();
+          const meta = await metaOf(r).catch(() => null);
+          let w = meta && meta.w, h = meta && meta.h;
+          if (!w || !h) { const b = await createImageBitmap(f); w = b.width; h = b.height; b.close(); }
+          const v = await N.uploadOne(n, { blob: f, name: r.name, dirPath: r.dirPath, meta, t: r.mtime, w, h, key: N.recKey(r) });
+          NT[v === 'new' ? 'made' : v]++;
+        } catch (e) {
+          NT.fail++; NT.why = e.message || String(e);
+          console.warn('[NAI Folio] 노션', r.path, e.message);
+          if (e.status === 401 || e.status === 403 || (e.status === 404 && e.code) || e.code === 'network') NT.stop = true; // 계속해 봐야 똑같이 실패
+        }
+        NT.done++;
+        notionProg();
+      }
+    };
+    await Promise.all([work(), work(), work()]);
+    if (!NT.fail) await N.patchNotion({ err: '', lastAt: Date.now() });
+  } catch (e) { NT.fail = NT.fail || 1; NT.why = e.message; NT.gone = e.code === 'trashed' || e.status === 404; }
+  NT.run = false;
+  const s = [NT.made && `${NT.made}장 올림`, NT.moved && `${NT.moved}장 폴더 바꿈`, NT.same && `${NT.same}장은 이미 있음`, NT.fail && `${NT.fail}장 실패`].filter(Boolean).join(' · ') || '올린 그림이 없어요';
+  toast('노션: ' + s + (NT.why ? ` (${NT.why})` : ''), NT.fail ? 'err' : 'ok', 6000);
+  renderSide();
+  if (view === 'notion') viewNotion();
+}
+function notionProg() {
+  const b = $('#ntProg');
+  if (b) { b.querySelector('i').style.width = (NT.done / NT.total) * 100 + '%'; $('#ntCnt').textContent = `${NT.done.toLocaleString()} / ${NT.total.toLocaleString()}${NT.fail ? ` · 실패 ${NT.fail}` : ''}`; }
+  const el = $('[data-n="notion"]');
+  if (el) el.textContent = NT.run ? `${NT.done}/${NT.total}` : '';
+}
+function viewNotion() {
+  renderTop();
+  const n = NT.cfg;
+  if (!N.notionReady(n)) {
+    const w = mount(`<div class="onboard">
+      <div class="big">${icon('upload')}</div>
+      <h2>그림과 프롬프트를 내 노션에 정리해요</h2>
+      <p>노션에 보관함을 하나 만들고, 폴더 · 캐릭터 · 모델 · 날짜로 나눠서 올려요. 프롬프트는 복사 버튼이 붙은 칸에 들어가요.</p>
+      <ol class="ntsteps">
+        <li><a href="https://www.notion.so/developers/tokens" target="_blank" rel="noopener">노션 토큰 페이지</a>를 열고 <b>New token</b> 을 눌러요.</li>
+        <li>이름을 적고 <b>Notion API</b> 를 고른 뒤 <b>Create token</b> 을 눌러 복사해요.</li>
+        <li>아래에 붙여넣고 연결해요.</li>
+      </ol>
+      <label class="lbl" for="ntTok">노션 토큰 ${tip('이 토큰은 이 브라우저에만 저장되고 노션에만 보내요. 백업 파일에도 들어가지 않아요. 비밀번호처럼 다뤄 주세요')}</label>
+      <input class="in mono" id="ntTok" type="password" autocomplete="off" spellcheck="false" placeholder="ntn_…" value="${esc(NT.token)}" ${NT.busy ? 'disabled' : ''}>
+      <label class="lbl" for="ntPage" style="margin-top:12px">넣을 노션 페이지 링크 (${NT.needPage ? '이 토큰은 꼭 필요해요' : '비워 두면 개인 페이지에 만들어요'})</label>
+      <input class="in" id="ntPage" autocomplete="off" spellcheck="false" placeholder="https://www.notion.so/…" value="${esc(NT.page)}" ${NT.busy ? 'disabled' : ''}>
+      ${NT.msg ? `<div class="nterr">${icon('alert')}<span>${esc(NT.msg)}</span></div>` : ''}
+      <button class="btn pri lg" id="ntGo" style="margin-top:16px" ${NT.busy ? 'disabled' : ''}>${NT.busy ? '<span class="spin"></span> 보관함 만드는 중…' : `${icon('upload')} 노션 연결하기`}</button></div>`);
+    const tok = $('#ntTok', w), pg = $('#ntPage', w), run = () => { NT.token = tok.value; NT.page = pg.value; notionConnect(tok.value, pg.value); };
+    $('#ntGo', w).addEventListener('click', run);
+    [tok, pg].forEach((x) => x.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) run(); }));
+    return;
+  }
+  const err = NT.gone ? '노션에서 보관함을 찾을 수 없어요. 노션 휴지통에서 되살리거나, 연결을 끊고 다시 연결하면 새로 만들어요' : n.err ? '마지막 자동 올리기가 안 됐어요: ' + n.err : '';
+  const w = mount(`<div class="two"><div class="col">
+      <div class="card"><h3>보관함</h3>
+        <div class="opt"><div class="t"><div class="a">${esc(N.NOTION_TITLE)}</div><div class="b"><span class="dotst ${NT.gone ? 'warn' : 'ok'}"></span>${esc(n.workspace || '노션')}${n.lastAt ? ` · 마지막으로 맞춘 때 ${fmtTime(n.lastAt)}` : ''}</div></div>
+          ${n.url ? `<a class="btn sm" href="${esc(n.url)}" target="_blank" rel="noopener">${icon('external')} 노션에서 열기</a>` : ''}
+          <button class="btn sm ghost" id="ntOff" ${NT.run ? 'disabled' : ''}>끊기</button></div>
+        ${err ? `<div class="nterr">${icon('alert')}<span>${esc(err)}</span></div>` : ''}
+        ${NT.run ? `<div class="prog" id="ntProg"><i style="width:${(NT.done / NT.total) * 100}%"></i></div><div class="row"><span class="cnt" id="ntCnt">${NT.done} / ${NT.total}</span><span class="grow"></span><button class="btn sm" id="ntStop">멈추기</button></div>`
+          : `<button class="btn pri lg" id="ntSync" style="margin-top:8px">${icon('refresh')} 지금 맞추기</button>
+             <p class="cnt" style="margin:10px 0 0">아직 안 올린 그림만 올리고, 폴더를 옮긴 그림은 노션의 폴더 칸을 고쳐요. 라이브러리에서 골라서 올릴 수도 있어요.</p>`}
+      </div></div>
+    <div class="col"><div class="card"><h3>올리는 방법</h3>
+        <div class="opt"><div class="t"><div class="a">새 그림도 자동으로 올리기</div><div class="b">저장될 때마다 그림과 프롬프트를 노션에 올려요</div></div>${sw('id="ntAuto"', n.auto)}</div>
+        <div class="opt"><div class="t"><div class="a">그림 형식 ${tip(`노션 요금제 한도(${Math.floor(n.limit / 1048576)}MB)보다 큰 그림은 원본을 골라도 WebP 로 바꿔 올려요`)}</div></div>
+          <div class="seg" id="ntFmt">${[['original', '원본'], ['webp', '가벼운 WebP']].map(([k, l]) => `<button data-f="${k}" class="${n.format === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      </div>
+      <div class="card"><h3>이렇게 정리돼요</h3>
+        <div class="opt"><div class="t"><div class="a">폴더</div><div class="b">내 폴더 이름 그대로. 날짜 폴더는 빼고 만든 날 칸에 들어가요</div></div></div>
+        <div class="opt"><div class="t"><div class="a">캐릭터</div><div class="b">캐릭터 목록에 있는 이름과 치환어로 나눠요</div></div></div>
+        <div class="opt"><div class="t"><div class="a">즐겨찾기</div><div class="b">노션에서 체크하면 즐겨찾기 보기에 모여요</div></div></div>
+        <div class="opt"><div class="t"><div class="a">지운 그림</div><div class="b">노션에서 지워도 내 폴더엔 남고, 다시 올라가지 않아요. 내 폴더에서 지운 그림은 노션에 남아요</div></div></div>
+      </div></div></div>`);
+  const on = (id, ev, fn) => { const el = $(id, w); if (el) el.addEventListener(ev, fn); };
+  on('#ntSync', 'click', () => notionStart());
+  on('#ntStop', 'click', (e) => { NT.stop = true; e.target.disabled = true; e.target.textContent = '멈추는 중…'; });
+  on('#ntAuto', 'change', (e) => N.patchNotion({ auto: e.target.checked }));
+  on('#ntFmt', 'click', (e) => { const b = e.target.closest('[data-f]'); if (b) N.patchNotion({ format: b.dataset.f }); });
+  on('#ntOff', 'click', async () => {
+    if (!await uiConfirm('노션 연결을 끊을까요?\n노션에 올린 그림은 그대로 남고, 이 브라우저에 저장한 토큰은 지워져요.')) return;
+    NT.gone = false; NT.cfg = {};
+    await chrome.storage.local.remove('notion');
+    chrome.permissions.remove({ origins: [N.NOTION_ORIGIN] }).catch(() => {});
+    viewNotion();
+  });
+}
+
 function viewSettings() {
   renderTop();
   const sample = { t: Date.now(), meta: { seed: 1234567890, prompt: '1girl, blonde hair', model: 'nai-diffusion-4-5-full', snips: ['미오'] }, n: 1, w: 832, h: 1216, hash: 'a1b2c3d4e5' };
@@ -2052,7 +2206,19 @@ chrome.storage.onChanged.addListener((ch, area) => {
   if (ch.dict) { dict = ch.dict.newValue || {}; if (view === 'dict') renderDictList(); }
   if (ch.snippets) { snippets = ch.snippets.newValue || {}; if (view === 'snippets') { renderSnList(); renderSnTest(); } }
   if (ch.trCache) trCacheN = Object.keys(ch.trCache.newValue || {}).length;
+  if (ch.notion) { NT.cfg = ch.notion.newValue || {}; if (view === 'notion' && !NT.busy) viewNotion(); }
   if (ch.stats) stats = ch.stats.newValue || stats;
+  // 다른 스튜디오 탭에서 폴더를 바꿈 → 여기도 그 폴더로
+  if (ch.folderId && (ch.folderId.newValue || '') !== (F.id || '')) {
+    F.id = ch.folderId.newValue || '';
+    X.getRoot().then(async (h) => {
+      F.root = h;
+      F.perm = h ? await X.permState(h, false).catch(() => 'prompt') : 'none';
+      resetLibrary();
+      Object.assign(L, { dir: '*', day: null, q: '' });
+      render();
+    });
+  }
   if (ch.folderPerm && F.root && ch.folderPerm.newValue === 'prompt' && F.perm === 'granted') {
     // 다른 곳에서 권한 문제를 발견 → 다시 확인
     X.permState(F.root, false).then((s) => { if (s !== F.perm) { F.perm = s; render(); } }).catch(() => {});

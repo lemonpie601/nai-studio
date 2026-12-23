@@ -4,14 +4,27 @@ import { getRoot, getDir, writeFile, writeText, writeSidecars, computeTarget, co
 // (NovelAI 페이지의 패널도 폴더를 직접 못 만지므로, 사진 목록 · 썸네일도 여기서 만들어 보내 줌)
 chrome.runtime.onMessage.addListener((msg, _sender, send) => {
   if (!msg || msg.target !== 'offscreen') return false;
-  const fn = { write: writeOne, backup, lib, charlib }[msg.type];
+  const fn = { write: writeOne, backup, lib: libSafe, charlib, readfile }[msg.type];
   if (!fn) return false;
   fn(msg).then(send, (e) => send({ ok: false, reason: 'error', error: String((e && e.message) || e) }));
   return true;
 });
 
-async function grantedRoot() {
+// 폴더를 다른 곳으로 바꾸면 예전 폴더에서 읽어 둔 목록은 버림
+let cacheRoot = null;
+async function curRoot() {
   const root = await getRoot();
+  let same = false;
+  try { same = !!root && !!cacheRoot && await cacheRoot.isSameEntry(root); } catch (e) { /* 다름 */ }
+  if (!same) { libCache = null; dirsCache = null; cacheRoot = root; }
+  return root;
+}
+// 연결한 폴더가 지워졌거나 이름 · 위치가 바뀌었는지 (이때도 권한은 '허용'으로 나옴)
+async function rootGone(root) {
+  try { for await (const k of root.keys()) { void k; break; } return false; } catch (e) { return !!e && e.name === 'NotFoundError'; }
+}
+async function grantedRoot() {
+  const root = await curRoot();
   if (!root) return null;
   try { return (await root.queryPermission({ mode: 'readwrite' })) === 'granted' ? root : null; } catch (e) { return null; }
 }
@@ -60,9 +73,16 @@ async function charlib(msg) {
 
 // 그림 쓰기는 한 번에 하나씩 — 같은 이름을 동시에 골라 서로 덮어쓰는 일 방지
 let writeQ = Promise.resolve();
-function writeOne(msg) { const r = writeQ.then(() => write(msg)); writeQ = r.catch(() => {}); return r; }
+async function writeSafe(msg) {
+  try { return await write(msg); } catch (e) {
+    const root = await getRoot();
+    if (root && await rootGone(root)) return { ok: false, reason: 'rootgone' };
+    throw e;
+  }
+}
+function writeOne(msg) { const r = writeQ.then(() => writeSafe(msg)); writeQ = r.catch(() => {}); return r; }
 async function write(msg) {
-  const root = await getRoot();
+  const root = await curRoot();
   if (!root) return { ok: false, reason: 'nofolder' };
   let perm = 'prompt';
   try { perm = await root.queryPermission({ mode: 'readwrite' }); } catch (e) { return { ok: false, reason: 'perm' }; }
@@ -146,6 +166,22 @@ function thumbData(f) {
 }
 const slimMeta = (m) => (m ? { prompt: m.prompt || '', neg: m.neg || '', chars: m.chars || [], charNegs: m.charNegs || [], seed: m.seed, steps: m.steps, scale: m.scale, sampler: m.sampler, schedule: m.schedule, smea: m.smea, rescale: m.rescale, w: m.w, h: m.h, model: m.model || '', modelName: m.modelName || '', reqType: m.reqType || '', via: m.via || m.source || '' } : null);
 
+// 저장된 그림 하나 읽기 (노션에 자동으로 올릴 때)
+async function readfile(msg) {
+  const root = await grantedRoot();
+  if (!root) return { ok: false, reason: 'perm' };
+  const i = String(msg.path).lastIndexOf('/');
+  const f = await (await (await getDir(root, i < 0 ? '' : msg.path.slice(0, i))).getFileHandle(msg.path.slice(i + 1))).getFile();
+  return { ok: true, name: f.name, dirPath: i < 0 ? '' : msg.path.slice(0, i), mtime: f.lastModified, size: f.size, data: await blobToDataURL(f) };
+}
+
+async function libSafe(msg) {
+  try { return await lib(msg); } catch (e) {
+    const root = await getRoot();
+    if (root && await rootGone(root)) return { ok: false, reason: 'rootgone' };
+    throw e;
+  }
+}
 async function lib(msg) {
   const root = await grantedRoot();
   if (!root) return { ok: false, reason: (await getRoot()) ? 'perm' : 'nofolder' };

@@ -445,6 +445,30 @@
     return null;
   }
 
+  // 사용자가 직접 넣은 그림(img2img · 참조 이미지)은 '방금 생성한 그림'이 아님 → 자동 저장에서 뺌
+  const sha1 = async (buf) => [...new Uint8Array(await crypto.subtle.digest('SHA-1', buf))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const userHashes = new Set();
+  let userPending = Promise.resolve();
+  function noteUserFiles(list) {
+    const files = [...(list || [])].filter((f) => f && /^image\//.test(f.type || '') && f.size < 60e6).slice(0, 20);
+    if (!files.length) return;
+    const p = Promise.all(files.map(async (f) => { try { userHashes.add(await sha1(await f.arrayBuffer())); } catch (e) { /* noop */ } }));
+    userPending = Promise.all([userPending, p]);
+  }
+  window.addEventListener('drop', (e) => noteUserFiles(e.dataTransfer && e.dataTransfer.files), true);
+  window.addEventListener('paste', (e) => noteUserFiles(e.clipboardData && e.clipboardData.files), true);
+  window.addEventListener('change', (e) => { if (e.target && e.target.type === 'file') noteUserFiles(e.target.files); }, true);
+
+  // 확장이 옮겨 둔 칸(AI Settings)을 NovelAI 가 지우거나 그 앞에 끼워 넣을 때 화면 전체가 꺼지지 않게
+  // (원래라면 오류가 나는 경우에만 끼어듦)
+  const oRemove = Node.prototype.removeChild, oInsert = Node.prototype.insertBefore;
+  const moved = (n, par) => n && n.nodeType === 1 && n.parentNode && n.parentNode !== par && n.closest('.nf-acc');
+  Node.prototype.removeChild = function (c) { return moved(c, this) ? oRemove.call(c.parentNode, c) : oRemove.call(this, c); };
+  Node.prototype.insertBefore = function (n, ref) {
+    if (moved(ref, this)) ref = [...this.childNodes].find((x) => x.classList && x.classList.contains('nf-ai-home')) || null;
+    return oInsert.call(this, n, ref);
+  };
+
   async function ingest(blob, auto) {
     try {
       const buf = await blob.arrayBuffer();
@@ -452,8 +476,8 @@
       const kind = sniff(new Uint8Array(buf, 0, 12));
       if (!kind) return;
       if (auto && cfg.pngOnly && kind !== 'png') return;
-      const hd = await crypto.subtle.digest('SHA-1', buf);
-      const hash = [...new Uint8Array(hd)].map((b) => b.toString(16).padStart(2, '0')).join('');
+      const hash = await sha1(buf);
+      if (auto) { await userPending; if (userHashes.has(hash)) return; }
       if (hashes.has(hash)) return;
       hashes.add(hash);
       let w = 0, h = 0;
