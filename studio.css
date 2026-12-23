@@ -484,3 +484,16 @@ a.btn { text-decoration: none; }
 .ntpick .pic.on { opacity: 1; filter: none; border-color: var(--acc); }
 .ntpick .pic[hidden] { display: none; }
 .ntpick .pic:focus-visible { outline: 2px solid var(--acc); }
+.ntico { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 8px; }
+.ntico button { all: unset; cursor: pointer; width: 32px; height: 32px; display: grid; place-items: center; font-size: 18px; border: 1px solid transparent; }
+.ntico button:hover { background: var(--wash); }
+.ntico button.on { border-color: var(--fg); background: var(--panel); }
+.ntheme { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
+.ntheme button { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 5px 8px 5px 5px; border: 1px solid var(--line); background: var(--sheet); font-size: 13px; }
+.ntheme button:hover { border-color: var(--line2); }
+.ntheme button.on { border-color: var(--fg); box-shadow: 2px 2px 0 var(--acc-line); }
+.ntheme button[disabled] { opacity: .5; pointer-events: none; }
+.ntheme i { font-style: normal; width: 34px; height: 28px; display: grid; place-items: center; font-size: 16px; }
+.ntico button:focus-visible, .ntheme button:focus-visible { outline: 2px solid var(--acc); }
+.ntrisk { display: flex; align-items: center; gap: 9px; margin-top: 10px; padding: 9px 12px; border: 1px dashed var(--bad); font-size: 13px; cursor: pointer; }
+.ntrisk input { accent-color: var(--bad); }
