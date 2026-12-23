@@ -2323,7 +2323,7 @@ function viewSettings() {
       <div class="card"><h3>생성 정보 파일 ${tip(`PNG 안 정보는 메타 제거·편집·업로드하면 사라질 수 있어요. 이미지 옆에 같은 이름의 텍스트 파일로도 남겨 둬요.`)}</h3>
         <div class="opt"><div class="t"><div class="a">이미지 옆에 저장 ${tip(`TXT 는 눈으로 읽기 좋고, JSON 은 생성 설정 전체가 들어가요`)}</div></div>
           <div class="seg" id="sidefmt">${[['none', '끄기'], ['txt', 'TXT'], ['json', 'JSON'], ['both', '둘 다']].map(([k, l]) => `<button data-sf="${k}" class="${S.sidecar === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-        <div class="opt"><div class="t"><div class="a">기록 · 사전도 폴더에 백업 ${tip(`바뀔 때마다 _백업/기록_사전_백업.json 에 저장 · 설정의 ＂백업 불러오기＂로 되살릴 수 있어요`)}</div></div>${sw('data-k="folderBackup"', S.folderBackup)}</div>
+        <div class="opt"><div class="t"><div class="a">기록 · 사전 · 청크 폴더 · 설정도 폴더에 백업 ${tip(`바뀔 때마다 _백업/기록_사전_백업.json 에 저장 · 설정의 ＂백업 불러오기＂로 되살릴 수 있어요`)}</div></div>${sw('data-k="folderBackup"', S.folderBackup)}</div>
         <div class="row" style="margin-top:8px">
           <button class="btn sm" data-s="sideAll" ${F.root && F.perm === 'granted' ? '' : 'disabled'}>${icon('file')} 정보 파일 없는 사진에 모두 만들기</button>
           <button class="btn sm" data-s="exportMeta" ${F.root && F.perm === 'granted' ? '' : 'disabled'}>${icon('download')} 전체 생성 정보 한 파일로</button>
@@ -2341,7 +2341,7 @@ function viewSettings() {
         <div class="opt"><div class="t"><div class="a">태그 모드 ${tip(`쉼표 단위로 나눠서 번역하고 태그 모양으로 다듬어요`)}</div></div>${sw('data-k="tagMode"', S.tagMode)}</div>
         <div class="opt"><div class="t"><div class="a">소문자로</div></div>${sw('data-k="lowercase"', S.lowercase)}</div>
         <div class="opt"><div class="t"><div class="a">관사 빼기 ${tip(`a / an / the 로 시작하면 지워요`)}</div></div>${sw('data-k="stripArticles"', S.stripArticles)}</div></div>
-      <div class="card"><h3>기록 · 백업</h3>
+      <div class="card"><h3>기록 · 백업 ${tip('기록 · 사전 · 치환어 · 캐릭터 · 청크 폴더 · 설정이 모두 들어가요. 노션과 드라이브 로그인 정보는 안전하게 빼고 저장해서 다시 연결해야 해요')}</h3>
         <div class="opt"><div class="t"><div class="a">기록 최대 개수 ${tip(`즐겨찾기는 개수와 상관없이 남아요`)}</div></div>
           <select class="sel" data-k="historyMax">${[100, 300, 500, 1000, 3000].map((v) => `<option value="${v}" ${S.historyMax === v ? 'selected' : ''}>${v}개</option>`).join('')}</select></div>
         <div class="row" style="margin-top:8px"><button class="btn sm" data-s="export">${icon('download')} 백업 내보내기</button><button class="btn sm" data-s="import">${icon('upload')} 백업 불러오기</button>
@@ -2469,11 +2469,15 @@ function viewSettings() {
     if (!f) return;
     try {
       const j = JSON.parse(await f.text());
-      const { dict: cd = {}, snippets: cs = {} } = await chrome.storage.local.get(['dict', 'snippets']);
+      if (!j || typeof j !== 'object' || !X.BACKUP_KEYS.some((k) => j[k])) throw new Error('format');
+      const useSet = j.settings && await uiConfirm('설정도 백업에 있던 대로 바꿀까요?\n취소를 누르면 설정은 지금 그대로 두고 나머지만 불러와요.');
       const r = await histOp({ op: 'merge', items: j.history || [] });
       if (!r || !r.ok) throw new Error((r && r.error) || 'history');
-      await chrome.storage.local.set({ dict: Object.assign(cd, j.dict || {}), snippets: Object.assign(cs, j.snippets || {}) });
-      toast(`불러왔어요 · 기록 ${(j.history || []).length}개 · 사전 ${Object.keys(j.dict || {}).length}개 · 치환어 ${Object.keys(j.snippets || {}).length}개`, 'ok');
+      const add = X.mergeBackup(await chrome.storage.local.get(X.BACKUP_KEYS), j);
+      if (useSet) add.settings = Object.assign({}, X.DEFAULTS, j.settings, j.settings.saveDest && j.settings.saveDest !== 'folder' && !GD.on ? { saveDest: 'folder' } : {}); // 드라이브는 다시 연결해야 함
+      await chrome.storage.local.set(add);
+      if (useSet) { S = await X.getSettings(); render(); }
+      toast(`불러왔어요 · 기록 ${(j.history || []).length}개 · 사전 ${Object.keys(j.dict || {}).length}개 · 치환어 ${Object.keys(j.snippets || {}).length}개 · 캐릭터 ${((j.charLib || {}).chars || []).length}명 · 청크 폴더 ${((j.chunkSubs || {}).subs || []).length}개`, 'ok');
     } catch (err) { toast('백업 파일을 읽지 못했어요', 'err'); }
     imp.value = '';
   });
@@ -2518,7 +2522,7 @@ function viewSettings() {
     }
     else if (a === 'disconnect') disconnectFolder();
     else if (a === 'export') {
-      const data = JSON.stringify({ app: 'nai-studio', v: 1, at: new Date().toISOString(), history: hist, dict, snippets, settings: S }, null, 2);
+      const data = JSON.stringify(Object.assign({ app: 'nai-studio', v: 2, at: new Date().toISOString() }, await chrome.storage.local.get(X.BACKUP_KEYS)), null, 2);
       downloadBlob(new Blob([data], { type: 'application/json' }), `nai-studio-backup_${X.stamp()}.json`);
     } else if (a === 'import') imp.click();
     else if (a === 'wipe') {

@@ -12,7 +12,7 @@
   ],
   "optional_host_permissions": ["https://api.notion.com/*", "https://www.googleapis.com/*"],
   "oauth2": {
-    "client_id": "1046289012390-liq65afbil14liq0o8vrdlgfo8ph73lj.apps.googleusercontent.com",
+    "client_id": "498568919319-bba30a77kbkbae503qqepo8239m95fvh.apps.googleusercontent.com",
     "scopes": ["https://www.googleapis.com/auth/drive.file"]
   },
   "background": { "service_worker": "background.js", "type": "module" },

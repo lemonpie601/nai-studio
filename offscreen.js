@@ -34,7 +34,7 @@ async function backup(msg) {
   const root = await grantedRoot();
   if (!root) return { ok: false, reason: 'perm' };
   const dir = await getDir(root, '_백업', true);
-  const data = { app: 'nai-studio', v: 1, at: new Date().toISOString(), history: msg.history || [], dict: msg.dict || {}, snippets: msg.snippets || {} };
+  const data = { app: 'nai-studio', v: 1, at: new Date().toISOString(), history: msg.history || [], dict: msg.dict || {}, snippets: msg.snippets || {}, chunkStore: msg.chunkStore, chunkSubs: msg.chunkSubs, settings: msg.settings };
   await writeText(dir, '기록_사전_백업.json', JSON.stringify(data, null, 2), 'application/json');
   // 치환어(청크)는 따로 — 눈으로 읽는 txt 와 되살리기용 json
   const sn = msg.snippets || {};

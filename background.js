@@ -1,4 +1,4 @@
-import { EXT, getSettings, translatePrompt, computeTarget, convertBlob, convOpts, outKind, saveConvert, blobToDataURL, today, uid, sidecarJSON, sidecarTXT, baseName, idbGet, idbSet, idbDel } from './shared.js';
+import { EXT, getSettings, translatePrompt, computeTarget, convertBlob, convOpts, outKind, saveConvert, blobToDataURL, today, uid, sidecarJSON, sidecarTXT, baseName, mergeCharLib, idbGet, idbSet, idbDel } from './shared.js';
 import { driveReady, driveSave, getDrive, patchDrive } from './drive.js';
 
 /* ------------------------------------------------------------------ *
@@ -66,9 +66,9 @@ function scheduleBackup() {
   backupTimer = setTimeout(async () => {
     const S = await getSettings();
     if (!S.folderBackup) return;
-    const { history = [], dict = {}, snippets = {}, folderName } = await chrome.storage.local.get(['history', 'dict', 'snippets', 'folderName']);
+    const { history = [], dict = {}, snippets = {}, chunkStore, chunkSubs, folderName } = await chrome.storage.local.get(['history', 'dict', 'snippets', 'chunkStore', 'chunkSubs', 'folderName']);
     if (!folderName) return;
-    await toOffscreen({ type: 'backup', history, dict, snippets });
+    await toOffscreen({ type: 'backup', history, dict, snippets, chunkStore, chunkSubs, settings: S });
   }, 3000);
 }
 /* 캐릭터 목록(charLib)을 연결한 폴더의 _백업/캐릭터_목록.json 에도 저장 (브라우저 저장은 그대로)
@@ -84,17 +84,6 @@ function scheduleCharWrite() {
     const r = await toOffscreen({ type: 'charlib', op: 'write', data: charLib, at });
     if (r && r.ok) await chrome.storage.local.set({ charLibSyncedAt: at }); // 마지막으로 파일과 맞춘 때 (실패하면 안 바꿈)
   }, 1500);
-}
-function mergeCharLib(local, file) {
-  const out = Object.assign({}, file);
-  const byId = (arr) => new Map((arr || []).filter((x) => x && x.id).map((x) => [x.id, x]));
-  const fo = byId(file.folders);
-  (local.folders || []).forEach((x) => { if (x && x.id && !fo.has(x.id)) fo.set(x.id, x); });
-  out.folders = [...fo.values()];
-  const ch = byId(file.chars);
-  (local.chars || []).forEach((x) => { if (!x || !x.id) return; const y = ch.get(x.id); if (!y || (+x.t || 0) > (+y.t || 0)) ch.set(x.id, x); });
-  out.chars = [...ch.values()];
-  return out;
 }
 let charSyncing = null;
 function syncCharFromFile() {
@@ -145,7 +134,7 @@ chrome.storage.onChanged.addListener((ch) => {
 });
 chrome.storage.onChanged.addListener((ch) => {
   if (ch.stats || ch.folderPerm || ch.settings) updateBadge();
-  if (ch.history || ch.dict || ch.snippets) scheduleBackup();
+  if (ch.history || ch.dict || ch.snippets || ch.chunkStore || ch.chunkSubs || ch.settings) scheduleBackup();
 });
 
 /* ------------------------------------------------------------------ *
