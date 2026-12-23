@@ -1,4 +1,5 @@
 import { EXT, getSettings, translatePrompt, computeTarget, convertBlob, convOpts, outKind, saveConvert, blobToDataURL, today, uid, sidecarJSON, sidecarTXT, baseName, idbGet, idbSet, idbDel } from './shared.js';
+import { getNotion, patchNotion, notionReady, openStore, uploadOne, recKey } from './notion.js';
 
 /* ------------------------------------------------------------------ *
  * 직렬 처리 (기록 동시 수정 방지)
@@ -47,10 +48,10 @@ async function bumpStats() {
 async function updateBadge() {
   const { stats, folderPerm, settings } = await chrome.storage.local.get(['stats', 'folderPerm', 'settings']);
   const S = Object.assign({ autoSave: true }, settings || {});
-  if (folderPerm === 'prompt' && S.autoSave) {
+  if ((folderPerm === 'prompt' || folderPerm === 'gone') && S.autoSave) {
     await chrome.action.setBadgeBackgroundColor({ color: '#fb7185' });
     await chrome.action.setBadgeText({ text: '!' });
-    await chrome.action.setTitle({ title: 'NAI Folio — 폴더 권한을 다시 허용해 주세요 (아이콘 클릭)' });
+    await chrome.action.setTitle({ title: folderPerm === 'gone' ? 'NAI Folio — 연결한 폴더를 찾을 수 없어요 (스튜디오에서 다시 연결)' : 'NAI Folio — 폴더 권한을 다시 허용해 주세요 (아이콘 클릭)' });
     return;
   }
   const n = stats && stats.day === today() ? stats.count : 0;
@@ -120,7 +121,8 @@ function syncCharFromFile() {
     }
     if (fileAt > localAt && differ) {
       // 이 브라우저에서 한 번도 파일과 맞춘 적 없고 캐릭터가 이미 있으면 → 덮어쓰지 않고 합침 (같은 캐릭터는 더 최근 것)
-      const next = !localAt && charLib && (charLib.chars || []).length ? mergeCharLib(charLib, f.charLib) : f.charLib;
+      // (폴더를 새로 연결한 직후도 마찬가지 — 연결하면 charLibSyncedAt 이 0 이 됨)
+      const next = (!localAt || !synced) && charLib && (charLib.chars || []).length ? mergeCharLib(charLib, f.charLib) : f.charLib;
       const at = Math.max(fileAt, Date.now() * (next === f.charLib ? 0 : 1));
       charImporting = JSON.stringify(next);
       await chrome.storage.local.set({ charLib: next, charLibAt: at, charLibSyncedAt: fileAt });
@@ -139,7 +141,7 @@ chrome.storage.onChanged.addListener((ch) => {
     if (charImporting && nv === charImporting) charImporting = ''; // 파일에서 불러온 것 → 다시 쓰지 않음
     else { chrome.storage.local.set({ charLibAt: Date.now() }); scheduleCharWrite(); }
   }
-  if (ch.folderName && ch.folderName.newValue) syncCharFromFile().catch(() => {});
+  if ((ch.folderId && ch.folderId.newValue) || (ch.folderName && ch.folderName.newValue)) { syncCharFromFile().catch(() => {}); scheduleBackup(); }
 });
 chrome.storage.onChanged.addListener((ch) => {
   if (ch.stats || ch.folderPerm || ch.settings) updateBadge();
@@ -223,6 +225,7 @@ async function saveImageInner(msg) {
   if (res && res.ok) await chrome.storage.local.set({ folderPerm: 'granted' });
   else {
     if (reason === 'perm') await chrome.storage.local.set({ folderPerm: 'prompt' });
+    else if (reason === 'rootgone') await chrome.storage.local.set({ folderPerm: 'gone' });
     res = await fallbackDownload(msg, S);
     res.fallbackReason = reason;
   }
@@ -236,9 +239,40 @@ async function saveImageInner(msg) {
       }
       await bumpStats();
     });
+    notionAuto(res, msg);
     chrome.runtime.sendMessage({ type: 'saved', via: res.via, path: res.path, side: res.side || [], meta: msg.meta || null, t: msg.t || Date.now() }).catch(() => {});
   }
   return res;
+}
+
+/* 노션에 자동으로 올리기 (노션 화면에서 켰을 때만) — 저장이 끝난 뒤 뒤에서 하나씩.
+ * 실패하거나 브라우저를 닫아서 못 올린 그림은 스튜디오 노션 화면의 '지금 맞추기'가 마저 올림 */
+let notionQ = Promise.resolve(), notionN = 0, notionBeat = 0;
+function notionAuto(res, msg) {
+  notionN++;
+  // 서비스 워커가 올리는 도중에 잠들지 않게
+  if (!notionBeat) notionBeat = setInterval(() => chrome.runtime.getPlatformInfo(() => void chrome.runtime.lastError), 20000);
+  notionQ = notionQ.then(async () => {
+    const n0 = await getNotion();
+    if (!n0.auto || !notionReady(n0)) return;
+    try {
+      const n = await openStore();
+      let rec;
+      if (res.via === 'folder') {
+        const f = await toOffscreen({ type: 'readfile', path: res.path });
+        if (!f || !f.ok) throw new Error('저장한 그림을 다시 읽지 못했어요');
+        rec = { blob: await (await fetch(f.data)).blob(), name: f.name, dirPath: f.dirPath, key: recKey({ path: res.path, mtime: f.mtime, size: f.size }) };
+      } else {
+        const S = await getSettings();
+        const parts = String(res.path || '').split('/');
+        const name = parts.pop() || 'image.png';
+        const top = String(S.dlFolder || '').split('/').filter(Boolean).length;
+        rec = { blob: await (await fetch(msg.dataUrl)).blob(), name, dirPath: parts.slice(top).join('/') };
+      }
+      await uploadOne(n, Object.assign(rec, { meta: msg.meta, t: msg.t, w: msg.w, h: msg.h }));
+      if (n0.err) await patchNotion({ err: '' });
+    } catch (e) { await patchNotion({ err: String((e && e.message) || e) }); }
+  }).catch(() => {}).finally(() => { if (!--notionN) { clearInterval(notionBeat); notionBeat = 0; } });
 }
 
 async function openStudio(hash) {

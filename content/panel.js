@@ -16,6 +16,20 @@
   });
   retireOld();
   document.querySelectorAll('.nais-save').forEach((b) => (b.closest('.nais-save-wrap') || b).remove());
+  // NovelAI 의 AI Settings 칸을 원래 자리(.nf-ai-home 표시)로 돌려놓음 — 표시가 없으면 false
+  function aiHome(ais) {
+    const ph = document.querySelector('.nf-ai-home');
+    if (!ph) return false;
+    ph.parentElement.insertBefore(ais, ph);
+    ph.remove();
+    return true;
+  }
+  // 확장이 다시 켜져 새로 붙는 경우: 옛 패널이 남긴 시트 · 손잡이 · 버튼을 치움 (안 치우면 캐릭터 시트가 둘로 보이고, 눌러도 안 되는 쪽이 남음)
+  if (prev) {
+    document.querySelectorAll('.nf-acc .image-gen-ai-settings').forEach((ais) => { if (!aiHome(ais)) { const ft = document.querySelector('.image-gen-footer'); if (ft) ft.insertBefore(ais, ft.firstChild); } });
+    document.querySelectorAll('[id^="nai-folio"],.nf-acc,.nf-ctabs,.nf-pos,.nf-dock,.nf-stabs,.nf-backdrop,.nf-sresize,.nf-bp-modewrap,.nf-ucre,.nf-csub,.nf-csadd').forEach((x) => x.remove());
+    document.querySelectorAll('[data-nf-cm],[data-nf-bp-hide]').forEach((x) => { x.removeAttribute('data-nf-cm'); x.removeAttribute('data-nf-bp-hide'); });
+  }
   window.__naiStudioPanel = { alive: () => { try { return !!(chrome.runtime && chrome.runtime.id); } catch (e) { return false; } } };
 
   /* ------------------------------------------------------------------ *
@@ -141,7 +155,8 @@
       if (ch.history) { history = ch.history.newValue || []; refreshTab('history'); }
       if (ch.dict) { dict = ch.dict.newValue || {}; refreshTab('dict'); }
       if (ch.snippets) { snippets = ch.snippets.newValue || {}; postCfg(); hlSchedule(); if (!SN.editing) refreshTab('snip'); }
-      if (ch.folderName || ch.folderPerm) {
+      if (ch.folderId) { try { folderChanged(); } catch (e) { /* 아직 준비 전 */ } } // 이름이 같은 폴더로 바꿔도 알아차림
+      if (ch.folderName || ch.folderPerm || ch.folderId) {
         if (ch.folderName) folder.name = ch.folderName.newValue || '';
         if (ch.folderPerm) folder.perm = ch.folderPerm.newValue || 'none';
         refreshTab('recent');
@@ -423,6 +438,7 @@
   window.addEventListener('resize', live(acClose));
   function acKey(e) {
     if (!AC.open || e.isComposing || e.keyCode === 229) return false;
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { acClose(); return false; } // Ctrl+Enter 는 생성
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       AC.idx = (AC.idx + (e.key === 'ArrowDown' ? 1 : -1) + AC.items.length) % AC.items.length;
       AC.box.querySelectorAll('.aci').forEach((x, i) => x.classList.toggle('on', i === AC.idx));
@@ -695,6 +711,7 @@
         sessionSaved++;
         updateChrome();
         if (r.via === 'folder') { libDirty = true; toast(`저장됨 · ${folder.name || '폴더'}/${r.path}`, 'ok', 2200); }
+        else if (r.fallbackReason === 'rootgone') toast('연결한 폴더를 찾을 수 없어서 다운로드 폴더에 저장했어요. 폴더를 옮기거나 이름을 바꿨다면 스튜디오에서 다시 연결해 주세요', 'err', 5500);
         else if (r.fallbackReason === 'perm') toast('폴더 권한이 꺼져 있어서 다운로드 폴더에 저장했어요. 툴바 아이콘을 눌러 다시 허용해 주세요', 'err', 4500);
         else toast(`다운로드 폴더에 저장 · ${r.path}`, 'ok', 2200);
       }
@@ -1090,6 +1107,11 @@
     }
     if (!grip.isConnected) document.documentElement.appendChild(grip);
     const r = side.getBoundingClientRect();
+    // NovelAI 창(모달)이 왼쪽 줄 가장자리를 덮고 있으면 숨김 — 그 위의 클릭을 가로채지 않게
+    if (!gripDrag) {
+      const top = document.elementFromPoint(r.right - 9, r.top + r.height / 2);
+      if (top && !side.contains(top) && !top.contains(side) && !top.closest('[id^="nai-"]')) { grip.style.display = 'none'; return; }
+    }
     grip.style.display = '';
     grip.style.left = r.right + 'px';
     grip.style.top = r.top + 'px';
@@ -1481,6 +1503,7 @@
         if (acc.getAttribute('data-open') !== wantOpen) acc.setAttribute('data-open', wantOpen);
         const inn = acc.querySelector('.nf-acc-in');
         if (inn && ais.parentElement !== inn) {
+          if (!document.querySelector('.nf-ai-home')) { const ph = document.createElement('span'); ph.className = 'nf-ai-home'; ph.hidden = true; ais.parentElement.insertBefore(ph, ais); } // 돌아올 자리
           ais.removeAttribute('data-nf-sec');
           inn.appendChild(ais);
         }
@@ -1518,7 +1541,7 @@
   function clearCharTabs() {
     if (typeof bpUnmount === 'function') bpUnmount();
     document.querySelectorAll('.image-gen-ai-settings').forEach((ais) => {
-      if (ais.__nfHome && ais.__nfHome.parent && ais.__nfHome.parent.isConnected && ais.parentElement !== ais.__nfHome.parent) {
+      if (ais.closest('.nf-acc') && aiHome(ais)) { /* 돌려놓음 */ } else if (ais.__nfHome && ais.__nfHome.parent && ais.__nfHome.parent.isConnected && ais.parentElement !== ais.__nfHome.parent) {
         const ref = ais.__nfHome.next && ais.__nfHome.next.parentElement === ais.__nfHome.parent ? ais.__nfHome.next : null;
         ais.__nfHome.parent.insertBefore(ais, ref);
       }
@@ -2051,6 +2074,7 @@
       } catch (e) { /* noop */ }
     }
     CM.writing = true;
+    CM.ownAt = Date.now();
     try {
       clVisible(pm, () => {
         const kd = (o) => pm.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ bubbles: true, cancelable: true }, o)));
@@ -3139,13 +3163,44 @@ svg{flex:none;width:18px;height:18px}
       hold();
     } finally {
       CM.syncing = false;
+      CM.ownAt = Date.now();
       cmBadge();
       setTimeout(applyCompact, 60);
     }
   }
   // NovelAI 칸이 진짜 내용: 칸마다 목록의 같은 내용 캐릭터를 찾아 '사용 중'으로 맞추고, 없으면 새로 만들어 넣음
   // (NovelAI 칸이 하나도 없을 때만 목록 쪽 '사용 중'으로 칸을 다시 만듦)
-  function cmAdoptNative(box) {
+  /* NovelAI 가 스스로 캐릭터 칸을 바꾼 것 알아채기 (그림을 끌어 놓고 설정 불러오기 등)
+   * 스크롤 줄이기에선 원래 칸이 안 보여서, 모르고 목록의 캐릭터를 켜고 끄면 불러온 칸이 지워지거나 덮어써졌음 → 먼저 목록으로 들여옴
+   * · 확장이 쓴 뒤 2초 안의 변화, 목록에 있는 내용, 다른 탭이 목록을 바꾼 경우는 NovelAI 가 바꾼 게 아님
+   * · 1.2초 동안 그대로일 때만 (불러오는 도중에 담지 않게) */
+  const cmTextKey = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  let cmWatchT = 0;
+  function cmWatchNative(box) {
+    if (!box || CM.syncing || CM.writing || CM.dirty.size || !isActive()) return;
+    const cards = cardsOf(box);
+    if (!cards.length) return;
+    const now = [];
+    for (let i = 0; i < cards.length; i++) {
+      if (ctBtn(cards[i], 'small_cross')) { now.push('off'); continue; }
+      const f = clField(i + 1, false, cards[i]);
+      if (!f) return; // 접혀 있어 못 읽는 칸이 있으면 판단하지 않음
+      const s = pmToSrc(f);
+      if (macroRawRe.test(s)) return; // 청크 칩이 아직 덜 그려짐
+      now.push(cmTextKey(s));
+    }
+    const sig = now.join('|');
+    const lib = new Set(cmLib().chars.map((c) => cmTextKey(macroRawToSrc(cmSrc(c).src))));
+    const foreign = now.some((s) => s && s !== 'off' && !lib.has(s));
+    if (!foreign || CM.known == null || Date.now() - (CM.ownAt || 0) < 2000) { CM.known = sig; CM.seenSig = ''; return; }
+    if (sig === CM.known) return;
+    if (CM.seenSig !== sig) { CM.seenSig = sig; CM.seenAt = Date.now(); }
+    clearTimeout(cmWatchT);
+    if (Date.now() - CM.seenAt < 1200) { cmWatchT = setTimeout(() => { try { cmWatchNative(clBox()); } catch (e) { /* noop */ } }, 1250); return; }
+    CM.known = sig; CM.seenSig = '';
+    if (cmAdoptNative(box, true)) cmRender();
+  }
+  function cmAdoptNative(box, strict) {
     const L = cmLib();
     const cards = box ? cardsOf(box) : [];
     if (!cards.length) return false;
@@ -3170,7 +3225,7 @@ svg{flex:none;width:18px;height:18px}
       used.add(c.id); next.push(c.id);
     });
     // NovelAI 가 칸을 아직 다 안 그렸을 수 있음 → 칸 수보다 많은 '사용 중'은 버리지 않고 뒤에 그대로 둠 (모자란 칸은 아래에서 채움)
-    const rest = L.active.slice(cards.length).filter((id) => !used.has(id) && L.chars.some((x) => x.id === id));
+    const rest = strict ? [] : L.active.slice(cards.length).filter((id) => !used.has(id) && L.chars.some((x) => x.id === id));
     if (rest.length) { next.push(...rest); needFill = true; }
     // 칸이 전부 꺼져 있는 등으로 하나도 못 맞췄으면 '사용 중'을 비우지 않음
     if (!next.length && L.active.length) return false;
@@ -4526,7 +4581,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
         dragFid = fdh.dataset.fid; fdrop = null;
         fdh.classList.add('drag');
         e.dataTransfer.effectAllowed = 'move';
-        try { e.dataTransfer.setData('text/plain', 'folder:' + dragFid); } catch (er) { /* noop */ }
+        try { e.dataTransfer.setData('application/x-nai-folio-card', 'folder:' + dragFid); } catch (er) { /* noop */ }
         return;
       }
       const cr = e.target.closest('.cr[draggable="true"]');
@@ -4537,7 +4592,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       dropInfo = null;
       ch.classList.add('drag');
       e.dataTransfer.effectAllowed = 'move';
-      try { e.dataTransfer.setData('text/plain', dragId); } catch (er) { /* noop */ }
+      try { e.dataTransfer.setData('application/x-nai-folio-card', dragId); } catch (er) { /* noop */ }
     });
     CM.el.addEventListener('dragend', () => {
       dragFid = ''; fdrop = null;
@@ -4658,6 +4713,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       if (cmAdoptNative(box)) CM.el.innerHTML = '';
       if (cmLib().released) { cmLib().released = false; clSave(); }
     }
+    else cmWatchNative(box);
     if (CM.host.parentElement !== box) { box.appendChild(CM.host); cmRender(); }
     else if (!CM.el.childElementCount) cmRender();
     else cmTop();
@@ -5389,12 +5445,12 @@ button:hover i{opacity:.6}button i:hover{opacity:1!important;background:rgba(255
     }
     if (!x) return;
     if (a === 'pick') { CS.pick = CS.pick === x.id ? '' : x.id; if (CS.pick) { x.open = true; toast('담을 청크를 누르세요 · 다시 누르면 빠져요', 'info', 2200); } csSave(); return; }
-    if (a === 'ren') { const nm = await uiPrompt('폴더 이름', x.name); if (nm && nm.trim()) { x.name = nm.trim().slice(0, 40); csSave(); } return; }
+    if (a === 'ren') { const nm = await uiPrompt('폴더 이름', x.name); const y = csUp(x.id); if (y && nm && nm.trim()) { y.name = nm.trim().slice(0, 40); csSave(); } return; } // 묻는 동안 다른 탭에서 바뀌었을 수 있어 다시 찾음
     if (a === 'del') {
       if (!await uiConfirm(`'${x.name}' 폴더를 지울까요?\n안에 든 청크와 폴더는 지워지지 않고 한 단계 위로 나와요`)) return;
       CS.d.subs.forEach((y) => { if (y.parent === x.id) y.parent = x.parent || ''; });
       for (const id of Object.keys(CS.d.at)) if (CS.d.at[id] === x.id) { if (x.parent) CS.d.at[id] = x.parent; else delete CS.d.at[id]; }
-      CS.d.subs = CS.d.subs.filter((y) => y !== x);
+      CS.d.subs = CS.d.subs.filter((y) => y.id !== x.id);
       if (CS.pick === x.id) CS.pick = '';
       csSave();
     }
@@ -5418,7 +5474,8 @@ button:hover i{opacity:.6}button i:hover{opacity:1!important;background:rgba(255
     if (CS.d.at[f.id] === x.id) delete CS.d.at[f.id]; else CS.d.at[f.id] = x.id;
     csSave();
   }, true);
-  window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && CS.pick) { CS.pick = ''; csApply(); } }, true);
+  // 고르기만 끝냄 — 같은 Esc 로 청크 탭까지 닫히지 않게 · 이름 묻는 창의 Esc 는 그 창 몫
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && CS.pick && isActive() && !document.getElementById('nai-folio-dialog')) { e.preventDefault(); e.stopImmediatePropagation(); CS.pick = ''; csApply(); } }, true);
   /* 끌어다 놓기: 폴더 줄이나 폴더 안에 놓으면 담고, 폴더 밖(분류 머리 · 밖의 청크 · 빈 자리)에 놓으면 뺌. 폴더 줄도 끌어서 옮길 수 있음.
    * 청크 자리에 놓으면 NovelAI 의 순서 바꾸기도 그대로 이어지게 막지 않음 → 놓은 자리로 감 */
   const csUp = (id) => CS.d.subs.find((y) => y.id === id) || null;
@@ -6064,7 +6121,10 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
       if (t === 'keydown' && e.altKey && (e.code === 'KeyN' || e.code === 'KeyQ')) return;
       e.stopPropagation();
     }));
-    ['dragover', 'drop', 'paste'].forEach((t) => host.addEventListener(t, (e) => e.stopPropagation()));
+    ['dragover', 'drop', 'paste'].forEach((t) => host.addEventListener(t, (e) => {
+      if (t !== 'paste' && e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); // 안 막으면 크롬이 그 그림을 이 탭에 열어 버려서 NovelAI 가 사라짐
+      e.stopPropagation();
+    }));
 
     const tipBox = document.createElement('div');
     tipBox.className = 'tipbox';
@@ -6192,7 +6252,7 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
     badge.style.display = sessionSaved ? 'block' : 'none';
     const dot = fab.querySelector('.dot');
     dot.style.display = S.autoSave ? 'block' : 'none';
-    dot.classList.toggle('warn', folder.perm === 'prompt');
+    dot.classList.toggle('warn', folder.perm === 'prompt' || folder.perm === 'gone');
     const sub = root.querySelector('[data-r="sub"]');
     sub.textContent = S.autoSave ? `자동 저장 켜짐 · ${folder.name || '다운로드 폴더'}${S.project && String(S.subdirTpl || '').includes('{project}') ? ' › ' + S.project : ''}` : '자동 저장 꺼짐';
     const nb = root.querySelector('.tab[data-tab="recent"]');
@@ -6734,15 +6794,25 @@ button:hover{background:rgba(255,255,255,.15)}`;
         : `<div class="empty">${icon('image')}${LIB.q ? '검색 결과가 없어요' : '이 폴더엔 사진이 없어요'}</div>`}
       ${LIB.items.length < LIB.total ? `<button class="btn wide" data-act="libMore" style="margin-top:10px" ${LIB.loading ? 'disabled' : ''}>${LIB.loading ? '불러오는 중…' : `더 보기 (${LIB.total - LIB.items.length})`}</button>` : ''}`;
   }
+  // 스튜디오에서 다른 폴더를 연결함 → 예전 폴더에서 보던 자리 · 목록 · '지난번 폴더' 를 비움
+  function folderChanged() {
+    LIB.gen = (LIB.gen || 0) + 1;
+    Object.assign(LIB, { dir: '', day: '', days: [], q: '', items: [], total: 0, dirs: [], err: '', folder: '' });
+    cachedSaveDirs = []; lastPickDir = '';
+    try { sessionStorage.removeItem('nai-studio-pickdir'); } catch (e) { /* 없음 */ }
+    libDirty = true;
+  }
   async function loadLib(reset, fresh, keep) {
     if (LIB.loading) { if (keep) LIB.again = true; return; }
     LIB.loading = true;
+    const gen = LIB.gen;
     const want = keep ? Math.max(24, LIB.items.length) : 24;
     if (reset && !keep) LIB.items = [];
     if (!keep) renderLibBody();
     const onLatest = keep && LIB.day && LIB.day === (LIB.days || [])[0];
     const r = await send({ type: 'lib', op: 'list', dir: LIB.dir, q: LIB.q.trim(), offset: reset ? 0 : LIB.items.length, limit: reset ? want : 24, fresh: !!fresh, day: onLatest ? '' : LIB.day, scope: LIB.scope });
     LIB.loading = false;
+    if (gen !== LIB.gen) return loadLib(true, true); // 읽는 사이 폴더가 바뀜
     if (!r.ok) LIB.err = r.reason || r.error || '오류';
     else {
       LIB.err = '';
@@ -6795,14 +6865,14 @@ button:hover{background:rgba(255,255,255,.15)}`;
 
   function renderRecent() {
     if (LIB.mode === 'folder') return renderFolder();
-    const warn = S.autoSave && folder.perm === 'prompt';
+    const goneF = S.autoSave && folder.perm === 'gone', warn = S.autoSave && (folder.perm === 'prompt' || goneF);
     const where = folder.name || '다운로드/NovelAI';
     bd.innerHTML = `
       <div class="row">${modeSeg()}</div>
       <div class="hero ${warn ? 'warn' : ''}">
         <div class="ic">${icon(warn ? 'alert' : 'folder')}</div>
         <div class="grow"><div class="t1">${warn ? '폴더 권한이 필요해요' : '자동 저장'}</div>
-          <div class="t2">${warn ? '지금은 다운로드 폴더에 대신 저장 중 · 툴바의 NAI Folio 아이콘을 눌러 허용' : S.autoSave ? `${where} · ${S.saveMode === 'convert' ? '메타 제거 ' + ({ jpeg: 'JPG', webp: 'WebP' }[S.convFormat] || 'PNG') : '원본 PNG'}` : '꺼짐 · 아래 그림을 눌러 골라서 저장 (Alt+S 최근 그림)'}</div></div>
+          <div class="t2">${goneF ? '연결한 폴더를 찾을 수 없어서 다운로드 폴더에 저장 중 · 스튜디오에서 다시 연결해 주세요' : warn ? '지금은 다운로드 폴더에 대신 저장 중 · 툴바의 NAI Folio 아이콘을 눌러 허용' : S.autoSave ? `${where} · ${S.saveMode === 'convert' ? '메타 제거 ' + ({ jpeg: 'JPG', webp: 'WebP' }[S.convFormat] || 'PNG') : '원본 PNG'}` : '꺼짐 · 아래 그림을 눌러 골라서 저장 (Alt+S 최근 그림)'}</div></div>
         ${sw('autoSave', S.autoSave)}
       </div>
       ${!folder.name ? `<button class="btn wide" data-act="studio">${icon('folder')} 내 폴더 연결하기 (스튜디오)</button>` : ''}
@@ -6854,7 +6924,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
     bd.innerHTML = `
       <div class="sec">저장</div>
       <div class="card">
-        <div class="opt"><div class="t"><div class="a">자동 저장</div><div class="b">${folder.name ? `${esc(folder.name)}${folder.perm === 'prompt' ? ' · 권한 필요' : ''}` : '폴더 미연결 · 다운로드 폴더에 저장'}</div></div>${sw('autoSave', S.autoSave)}</div>
+        <div class="opt"><div class="t"><div class="a">자동 저장</div><div class="b">${folder.name ? `${esc(folder.name)}${folder.perm === 'prompt' ? ' · 권한 필요' : folder.perm === 'gone' ? ' · 찾을 수 없음' : ''}` : '폴더 미연결 · 다운로드 폴더에 저장'}</div></div>${sw('autoSave', S.autoSave)}</div>
         <div class="opt"><div class="t"><div class="a">저장 방식</div></div>
           <div class="seg"><button data-sm="original" class="${S.saveMode === 'original' ? 'on' : ''}">원본 PNG</button><button data-sm="convert" class="${S.saveMode === 'convert' ? 'on' : ''}">메타 제거</button></div></div>
         <div class="opt"><div class="t"><div class="a">PNG 최종본만 잡기 ${tip(`생성 중 미리보기는 저장 안 해요`)}</div></div>${sw('pngOnly', S.pngOnly)}</div>
@@ -6961,12 +7031,13 @@ button:hover{background:rgba(255,255,255,.15)}`;
   /* ---------- 새 기능 알림: 버전이 바뀐 뒤 처음 열면 한 번 토스트 ----------
    * 저장: chrome.storage.local 'seenVersion'. 다음 업데이트 때는 WHATS_NEW 의 버전 · 내용만 바꾸면 됨 */
   const WHATS_NEW = {
-    ver: '1.10.30',
+    ver: '1.11.0',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     // 짧게: 버전마다 눈에 띄는 것만 한두 줄 (자잘한 수정은 '그 밖에 N가지'로 묶음)
     notes: [
+      ['1.11.0', ['노션 연동: 그림과 프롬프트를 내 노션에 폴더 · 캐릭터별로 정리 (스튜디오 → 노션)', '저장 폴더를 바꾸면 바로 새 폴더로 인식', '그림 설정을 불러온 뒤 캐릭터가 지워질 수 있던 문제 수정']],
       ['1.10.30', ['NovelAI 기본 청크 창: 폴더 밖으로 끌면 빠지게 · 폴더째 끌어 옮기기']],
       ['1.10.29', ['NovelAI 기본 청크 창: 분류 안에 폴더를 여러 단계로 만들고 접기']],
       ['1.10.28', ['캐릭터 탭 스크롤바를 끌면 탭 크기가 바뀌던 문제 수정', '캐릭터를 켜고 끌 때 성별 메뉴가 뜨던 문제 수정', '탭을 닫았다 열어도 스크롤 자리 유지']],

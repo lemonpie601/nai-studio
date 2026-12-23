@@ -467,3 +467,11 @@ details[open] > summary::before { content: "▾ "; }
   .view { background-image: repeating-linear-gradient(transparent 0 27px, var(--rule) 27px 28px); }
   .hl { grid-template-columns: 1fr; }
 }
+
+/* 노션 */
+.ntsteps { margin: 0 0 20px; padding-left: 20px; font-size: 13.5px; line-height: 2; }
+.ntsteps a { color: var(--acc); }
+.onboard .lbl { display: block; margin-bottom: 5px; }
+.nterr { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; color: var(--bad); font-size: 13px; line-height: 1.6; }
+.nterr svg { width: 15px; height: 15px; flex: none; margin-top: 3px; }
+a.btn { text-decoration: none; }
