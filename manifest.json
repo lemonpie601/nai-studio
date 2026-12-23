@@ -11,6 +11,10 @@
     "https://clients5.google.com/*"
   ],
   "optional_host_permissions": ["https://api.notion.com/*", "https://www.googleapis.com/*"],
+  "oauth2": {
+    "client_id": "1046289012390-liq65afbil14liq0o8vrdlgfo8ph73lj.apps.googleusercontent.com",
+    "scopes": ["https://www.googleapis.com/auth/drive.file"]
+  },
   "background": { "service_worker": "background.js", "type": "module" },
   "action": {
     "default_title": "NAI Folio",

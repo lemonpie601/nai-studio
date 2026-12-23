@@ -19,7 +19,11 @@ async function token(interactive) {
     const r = await chrome.identity.getAuthToken({ interactive: !!interactive });
     const t = r && (r.token || r);
     if (t) return t;
-  } catch (e) { if (interactive) throw new DriveError(/not approve|denied|canceled|cancelled/i.test(e.message) ? '구글 로그인을 취소했어요' : '구글에 로그인하지 못했어요: ' + e.message, 'auth'); }
+  } catch (e) {
+    const m = String((e && e.message) || e);
+    if (/bad client id|invalid.*client/i.test(m)) throw new DriveError(`이 확장의 ID(${chrome.runtime.id})가 구글 클라이언트에 적은 항목 ID 와 달라요`, 'client');
+    if (interactive) throw new DriveError(/not approve|denied|cancell?ed/i.test(m) ? '구글 로그인이 취소됐거나 막혔어요. 테스트 사용자에 이 계정을 추가했는지 확인해 주세요' : /turned off|not signed in/i.test(m) ? '크롬에 구글 계정으로 로그인한 뒤 다시 눌러 주세요' : '구글에 로그인하지 못했어요: ' + m, 'auth');
+  }
   throw new DriveError('구글 로그인이 풀렸어요. 스튜디오 설정에서 다시 연결해 주세요', 'auth');
 }
 async function call(method, url, { body, headers, raw } = {}) {
