@@ -475,3 +475,12 @@ details[open] > summary::before { content: "▾ "; }
 .nterr { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; color: var(--bad); font-size: 13px; line-height: 1.6; }
 .nterr svg { width: 15px; height: 15px; flex: none; margin-top: 3px; }
 a.btn { text-decoration: none; }
+.ntpick { max-height: 46vh; overflow: auto; border: 1px solid var(--line); background: var(--sheet); padding: 4px 12px 10px; }
+.ntpick .nf > b { display: block; margin: 10px 0 2px; font-family: var(--serif); font-size: 13px; color: var(--mut); }
+.ntpick label { display: flex; align-items: center; gap: 9px; min-height: 34px; cursor: pointer; font-size: 13.5px; }
+.ntpick .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ntpick input { accent-color: var(--fg); }
+.ntpick .pic { all: unset; cursor: pointer; width: 44px; height: 44px; margin: 3px 0; background: center 20% / cover; opacity: .3; filter: grayscale(1); border: 2px solid transparent; }
+.ntpick .pic.on { opacity: 1; filter: none; border-color: var(--acc); }
+.ntpick .pic[hidden] { display: none; }
+.ntpick .pic:focus-visible { outline: 2px solid var(--acc); }

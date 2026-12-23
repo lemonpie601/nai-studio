@@ -1,5 +1,5 @@
 import { EXT, getSettings, translatePrompt, computeTarget, convertBlob, convOpts, outKind, saveConvert, blobToDataURL, today, uid, sidecarJSON, sidecarTXT, baseName, idbGet, idbSet, idbDel } from './shared.js';
-import { getNotion, patchNotion, notionReady, openStore, uploadOne, recKey } from './notion.js';
+import { driveReady, driveSave, getDrive, patchDrive } from './drive.js';
 
 /* ------------------------------------------------------------------ *
  * 직렬 처리 (기록 동시 수정 방지)
@@ -220,6 +220,14 @@ async function saveImageInner(msg) {
   const { savedHashes = [] } = await chrome.storage.local.get('savedHashes');
   if (msg.hash && !msg.force && savedHashes.includes(msg.hash)) return { ok: true, dup: true };
 
+  // 구글 드라이브: '드라이브만'이면 여기서 끝, 못 올리면 그림을 잃지 않게 내 폴더(없으면 다운로드)에 대신 저장
+  const dv = S.saveDest !== 'folder' && driveReady() ? await getDrive() : {};
+  let drive = null, driveError = '';
+  if (dv.on) {
+    try { drive = await driveSave(msg, S); if (dv.err) await patchDrive({ err: '' }); } catch (e) { driveError = String((e && e.message) || e); await patchDrive({ err: driveError }); }
+  } else if (S.saveDest === 'drive') driveError = '구글 드라이브가 연결되지 않았어요';
+  if (drive && S.saveDest === 'drive') return doneSave(drive, msg);
+
   let res = await toOffscreen({ type: 'write', dataUrl: msg.dataUrl, kind: msg.kind, meta: msg.meta, t: msg.t, n: msg.n, w: msg.w, h: msg.h, hash: msg.hash, subdir: msg.subdir, name: msg.name, mode: msg.mode, settings: S });
   const reason = res && res.reason;
   if (res && res.ok) await chrome.storage.local.set({ folderPerm: 'granted' });
@@ -229,6 +237,12 @@ async function saveImageInner(msg) {
     res = await fallbackDownload(msg, S);
     res.fallbackReason = reason;
   }
+  if (drive) res.drive = true;
+  if (driveError) res.driveError = driveError;
+  return doneSave(res, msg);
+}
+// 저장이 끝난 뒤: 중복 기억 · 오늘 수 · 스튜디오에 알림
+async function doneSave(res, msg) {
   if (res.ok) {
     // 여러 장이 한꺼번에 저장되면 읽고-쓰기가 겹쳐 목록 · 오늘 수가 덮이므로 한 줄로 세워서
     await serial(async () => {
@@ -239,40 +253,9 @@ async function saveImageInner(msg) {
       }
       await bumpStats();
     });
-    notionAuto(res, msg);
     chrome.runtime.sendMessage({ type: 'saved', via: res.via, path: res.path, side: res.side || [], meta: msg.meta || null, t: msg.t || Date.now() }).catch(() => {});
   }
   return res;
-}
-
-/* 노션에 자동으로 올리기 (노션 화면에서 켰을 때만) — 저장이 끝난 뒤 뒤에서 하나씩.
- * 실패하거나 브라우저를 닫아서 못 올린 그림은 스튜디오 노션 화면의 '지금 맞추기'가 마저 올림 */
-let notionQ = Promise.resolve(), notionN = 0, notionBeat = 0;
-function notionAuto(res, msg) {
-  notionN++;
-  // 서비스 워커가 올리는 도중에 잠들지 않게
-  if (!notionBeat) notionBeat = setInterval(() => chrome.runtime.getPlatformInfo(() => void chrome.runtime.lastError), 20000);
-  notionQ = notionQ.then(async () => {
-    const n0 = await getNotion();
-    if (!n0.auto || !notionReady(n0)) return;
-    try {
-      const n = await openStore();
-      let rec;
-      if (res.via === 'folder') {
-        const f = await toOffscreen({ type: 'readfile', path: res.path });
-        if (!f || !f.ok) throw new Error('저장한 그림을 다시 읽지 못했어요');
-        rec = { blob: await (await fetch(f.data)).blob(), name: f.name, dirPath: f.dirPath, key: recKey({ path: res.path, mtime: f.mtime, size: f.size }) };
-      } else {
-        const S = await getSettings();
-        const parts = String(res.path || '').split('/');
-        const name = parts.pop() || 'image.png';
-        const top = String(S.dlFolder || '').split('/').filter(Boolean).length;
-        rec = { blob: await (await fetch(msg.dataUrl)).blob(), name, dirPath: parts.slice(top).join('/') };
-      }
-      await uploadOne(n, Object.assign(rec, { meta: msg.meta, t: msg.t, w: msg.w, h: msg.h }));
-      if (n0.err) await patchNotion({ err: '' });
-    } catch (e) { await patchNotion({ err: String((e && e.message) || e) }); }
-  }).catch(() => {}).finally(() => { if (!--notionN) { clearInterval(notionBeat); notionBeat = 0; } });
 }
 
 async function openStudio(hash) {

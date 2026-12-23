@@ -707,10 +707,13 @@
       it.status = 'saved';
       it.path = r.path || '';
       it.via = r.via || '';
+      if (r.via === 'folder') libDirty = true;
       if (!r.dup) {
         sessionSaved++;
         updateChrome();
-        if (r.via === 'folder') { libDirty = true; toast(`저장됨 · ${folder.name || '폴더'}/${r.path}`, 'ok', 2200); }
+        if (r.driveError) toast(`구글 드라이브에 못 올려서 ${r.via === 'folder' ? '내 폴더' : '다운로드 폴더'}에 저장했어요 · ${r.driveError}`, 'err', 5500);
+        else if (r.via === 'drive') toast(`구글 드라이브에 저장 · ${r.path}`, 'ok', 2200);
+        else if (r.via === 'folder') { toast(`저장됨${r.drive ? ' (드라이브에도)' : ''} · ${folder.name || '폴더'}/${r.path}`, 'ok', 2200); }
         else if (r.fallbackReason === 'rootgone') toast('연결한 폴더를 찾을 수 없어서 다운로드 폴더에 저장했어요. 폴더를 옮기거나 이름을 바꿨다면 스튜디오에서 다시 연결해 주세요', 'err', 5500);
         else if (r.fallbackReason === 'perm') toast('폴더 권한이 꺼져 있어서 다운로드 폴더에 저장했어요. 툴바 아이콘을 눌러 다시 허용해 주세요', 'err', 4500);
         else toast(`다운로드 폴더에 저장 · ${r.path}`, 'ok', 2200);
@@ -2412,6 +2415,19 @@ svg{flex:none;width:18px;height:18px}
     } catch (e) { /* 처음 */ }
     ckRebuild();
   }
+  // 스튜디오가 노션에 청크를 정리할 수 있게 지금 목록을 남겨 둠 (NovelAI 청크는 이 페이지에서만 읽을 수 있음)
+  let ckSnapT = 0, ckSnapJ = '';
+  function ckSnapSave() {
+    clearTimeout(ckSnapT);
+    ckSnapT = setTimeout(() => {
+      if (!isActive() || !Array.isArray(CK.native) || !CK.native.length) return;
+      const snap = CK.list.map((x) => (x.isCategory ? { id: String(x.id), label: x.label || x.name || '', color: x.color || '', isCategory: true, childOrder: (x.childOrder || []).map(String) } : { id: String(x.id), label: x.label || '', expansion: x.expansion || '', color: x.color || '', cat: String(x.cat || '_') }));
+      const j = JSON.stringify(snap);
+      if (j === ckSnapJ) return;
+      ckSnapJ = j;
+      sset({ chunkSnap: snap }).catch(() => {});
+    }, 1500);
+  }
   const ckStoreSave = () => sset({ chunkStore: CK.store }).catch(() => toast('청크를 저장하지 못했어요', 'err'));
   function ckAsk(force) {
     ckStoreLoad();
@@ -2468,6 +2484,7 @@ svg{flex:none;width:18px;height:18px}
     }
     CK.list = merged;
     CK.byId = new Map(merged.map((x) => [String(x.id), x]));
+    ckSnapSave();
     CK.byLabel = new Map();
     merged.forEach((x) => { if (!x.isCategory && x.label && (!CK.byLabel.has(x.label) || x.custom || x.edited)) CK.byLabel.set(x.label, x); });
     const L = cmLib();
@@ -5585,9 +5602,22 @@ button:hover i{opacity:.6}button i:hover{opacity:1!important;background:rgba(255
   };
 
   /* ---------- 골라서 저장 (폴더 · 이름 · 형식 정하기) ---------- */
-  let lastPickDir = null;
+  // 지난번에 고른 폴더: { dir, rule: 그때 규칙 폴더, t: 그 그림의 시각 } — 날짜가 바뀌면 그 안의 날짜도 오늘로 바꿔서 보여 줌
+  // (예전엔 글자 그대로 기억해서, 자정이 지나도 어제 날짜 폴더가 나와 '규칙대로'를 매번 눌러야 했음)
+  let lastPick = null, lastPickDir = null;
+  function pickDirFor(rule, t) {
+    const p = lastPick;
+    if (!p) return null;
+    if (p.dir === p.rule) return rule;
+    if (p.rule && p.dir.startsWith(p.rule + '/')) return rule + p.dir.slice(p.rule.length);
+    const f = (x) => { const d = new Date(x), z = (n) => String(n).padStart(2, '0'); return [`${d.getFullYear()}`, z(d.getMonth() + 1), z(d.getDate())]; };
+    const [y0, m0, d0] = f(p.t), [y1, m1, d1] = f(t || Date.now());
+    if (y0 + m0 + d0 === y1 + m1 + d1) return p.dir;
+    return p.dir.split(`${y0}-${m0}-${d0}`).join(`${y1}-${m1}-${d1}`).split(`${y0}${m0}${d0}`).join(`${y1}${m1}${d1}`)
+      .split('/').map((s, i, a) => (s === `${y0}-${m0}` ? `${y1}-${m1}` : s === d0 && (a[i - 1] === m0 || a[i - 1] === `${y0}-${m0}`) ? d1 : s === m0 && a[i - 1] === y0 ? m1 : s === y0 && a[i + 1] === m0 ? y1 : s)).join('/');
+  }
   let cachedSaveDirs = [];
-  try { lastPickDir = sessionStorage.getItem('nai-studio-pickdir'); } catch (e) { /* 없음 */ }
+  try { const p = JSON.parse(sessionStorage.getItem('nai-studio-pickdir') || 'null'); if (p && typeof p.dir === 'string') lastPick = p; } catch (e) { /* 예전 형식 · 없음 */ }
   const FMT = { jpeg: ['JPG', 'jpg'], png: ['PNG', 'png'], webp: ['WebP', 'webp'] };
   async function openSaveSheet(it) {
     if (!it) { toast('아직 이번 접속에서 생성한 그림이 없어요', 'info'); return; }
@@ -5608,8 +5638,9 @@ button:hover i{opacity:.6}button i:hover{opacity:1!important;background:rgba(255
     if (!tg.ok) { closeSheet(); toast('저장 위치를 못 읽었어요', 'err'); return; }
     const conv = FMT[S.convFormat] || (S.convFormat === 'original' ? FMT[it.kind] : FMT.webp);
     const extOf = () => '.' + (mode === 'convert' ? conv[1] : FMT[it.kind] ? FMT[it.kind][1] : 'png');
-    const base = tg.folder ? tg.folder + '/' : `다운로드/${tg.dlFolder || 'NovelAI'}/`;
+    const base = S.saveDest === 'drive' ? '드라이브/NAI Folio/' : tg.folder ? tg.folder + '/' : `다운로드/${tg.dlFolder || 'NovelAI'}/`;
     let dirs = cachedSaveDirs.slice();
+    lastPickDir = pickDirFor(tg.subdir, it.t);
     const startDir = lastPickDir != null ? lastPickDir : tg.subdir;
     v.querySelector('.vb').innerHTML = `<img class="vimg" src="${it.url}" alt="" style="max-height:210px;object-fit:contain">
       <div class="lbl" style="margin-top:12px">폴더 ${tip('비우면 맨 위에 저장해요. 없는 폴더는 새로 만들어요. / 로 나누면 폴더 안의 폴더')}<span class="grow"></span><button class="btn sm" data-s="newdir" title="지금 폴더 안에 새 폴더 만들기">${icon('plus')} 새 폴더</button></div>
@@ -5659,8 +5690,9 @@ button:hover i{opacity:.6}button i:hover{opacity:1!important;background:rgba(255
       const name = nameIn.value.trim();
       if (!name) { nameIn.focus(); return; }
       lastPickDir = subdir;
+      lastPick = { dir: subdir, rule: tg.subdir, t: it.t || Date.now() };
       if (subdir && !cachedSaveDirs.includes(subdir)) { cachedSaveDirs.push(subdir); cachedSaveDirs.sort(); }
-      try { sessionStorage.setItem('nai-studio-pickdir', subdir); } catch (e) { /* 없음 */ }
+      try { sessionStorage.setItem('nai-studio-pickdir', JSON.stringify(lastPick)); } catch (e) { /* 없음 */ }
       closeSheet();
       await saveItem(it, true, { subdir, name, mode });
     };
@@ -6254,7 +6286,7 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
     dot.style.display = S.autoSave ? 'block' : 'none';
     dot.classList.toggle('warn', folder.perm === 'prompt' || folder.perm === 'gone');
     const sub = root.querySelector('[data-r="sub"]');
-    sub.textContent = S.autoSave ? `자동 저장 켜짐 · ${folder.name || '다운로드 폴더'}${S.project && String(S.subdirTpl || '').includes('{project}') ? ' › ' + S.project : ''}` : '자동 저장 꺼짐';
+    sub.textContent = S.autoSave ? `자동 저장 켜짐 · ${S.saveDest === 'drive' ? '구글 드라이브' : folder.name || '다운로드 폴더'}${S.project && String(S.subdirTpl || '').includes('{project}') ? ' › ' + S.project : ''}` : '자동 저장 꺼짐';
     const nb = root.querySelector('.tab[data-tab="recent"]');
     if (nb) {
       let b = nb.querySelector('.nb');
@@ -6779,8 +6811,8 @@ button:hover{background:rgba(255,255,255,.15)}`;
     const box = bd.querySelector('[data-r="libbody"]');
     if (!box) return;
     if (LIB.err) {
-      const msg = { nofolder: '아직 폴더를 연결하지 않았어요', perm: '폴더 권한이 꺼져 있어요 · 툴바의 NAI Folio 아이콘을 눌러 허용해 주세요', invalidated: '확장 프로그램이 업데이트됐어요 · 페이지를 새로고침해 주세요' }[LIB.err] || '폴더를 읽지 못했어요: ' + LIB.err;
-      box.innerHTML = `<div class="empty">${icon('folder')}${esc(msg)}${LIB.err === 'nofolder' ? `<br><button class="btn sm" data-act="studio" style="margin-top:10px">스튜디오에서 연결하기</button>` : ''}</div>`;
+      const msg = { nofolder: S.saveDest === 'drive' ? '구글 드라이브에만 저장하고 있어서 여기엔 안 보여요 · 드라이브의 NAI Folio 폴더를 열어 주세요' : '아직 폴더를 연결하지 않았어요', rootgone: '연결한 폴더를 찾을 수 없어요 · 스튜디오에서 다시 연결해 주세요', perm: '폴더 권한이 꺼져 있어요 · 툴바의 NAI Folio 아이콘을 눌러 허용해 주세요', invalidated: '확장 프로그램이 업데이트됐어요 · 페이지를 새로고침해 주세요' }[LIB.err] || '폴더를 읽지 못했어요: ' + LIB.err;
+      box.innerHTML = `<div class="empty">${icon('folder')}${esc(msg)}${(LIB.err === 'nofolder' && S.saveDest !== 'drive') || LIB.err === 'rootgone' ? `<br><button class="btn sm" data-act="studio" style="margin-top:10px">스튜디오에서 연결하기</button>` : ''}</div>`;
       return;
     }
     if (LIB.loading && !LIB.items.length) { box.innerHTML = `<div class="empty"><span class="spin" style="display:inline-block;border-color:var(--line2);border-top-color:var(--fg)"></span><br>폴더 읽는 중…</div>`; return; }
@@ -6798,7 +6830,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
   function folderChanged() {
     LIB.gen = (LIB.gen || 0) + 1;
     Object.assign(LIB, { dir: '', day: '', days: [], q: '', items: [], total: 0, dirs: [], err: '', folder: '' });
-    cachedSaveDirs = []; lastPickDir = '';
+    cachedSaveDirs = []; lastPick = null; lastPickDir = null;
     try { sessionStorage.removeItem('nai-studio-pickdir'); } catch (e) { /* 없음 */ }
     libDirty = true;
   }
@@ -6865,8 +6897,8 @@ button:hover{background:rgba(255,255,255,.15)}`;
 
   function renderRecent() {
     if (LIB.mode === 'folder') return renderFolder();
-    const goneF = S.autoSave && folder.perm === 'gone', warn = S.autoSave && (folder.perm === 'prompt' || goneF);
-    const where = folder.name || '다운로드/NovelAI';
+    const goneF = S.saveDest !== 'drive' && S.autoSave && folder.perm === 'gone', warn = S.saveDest !== 'drive' && S.autoSave && (folder.perm === 'prompt' || goneF);
+    const where = S.saveDest === 'drive' ? '구글 드라이브' : folder.name || '다운로드/NovelAI';
     bd.innerHTML = `
       <div class="row">${modeSeg()}</div>
       <div class="hero ${warn ? 'warn' : ''}">
@@ -6875,7 +6907,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
           <div class="t2">${goneF ? '연결한 폴더를 찾을 수 없어서 다운로드 폴더에 저장 중 · 스튜디오에서 다시 연결해 주세요' : warn ? '지금은 다운로드 폴더에 대신 저장 중 · 툴바의 NAI Folio 아이콘을 눌러 허용' : S.autoSave ? `${where} · ${S.saveMode === 'convert' ? '메타 제거 ' + ({ jpeg: 'JPG', webp: 'WebP' }[S.convFormat] || 'PNG') : '원본 PNG'}` : '꺼짐 · 아래 그림을 눌러 골라서 저장 (Alt+S 최근 그림)'}</div></div>
         ${sw('autoSave', S.autoSave)}
       </div>
-      ${!folder.name ? `<button class="btn wide" data-act="studio">${icon('folder')} 내 폴더 연결하기 (스튜디오)</button>` : ''}
+      ${!folder.name && S.saveDest !== 'drive' ? `<button class="btn wide" data-act="studio">${icon('folder')} 내 폴더 연결하기 (스튜디오)</button>` : ''}
       <div class="card" style="padding:10px 12px">
         <div class="row" style="flex-wrap:nowrap"><span class="cnt" style="flex:none">폴더 나누기</span><span class="grow" style="font-family:var(--serif);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(dirRuleLabel())}</span>
           <button class="btn sm" data-act="studio" title="스튜디오 설정에서 바꾸기">바꾸기</button></div>
@@ -6924,7 +6956,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
     bd.innerHTML = `
       <div class="sec">저장</div>
       <div class="card">
-        <div class="opt"><div class="t"><div class="a">자동 저장</div><div class="b">${folder.name ? `${esc(folder.name)}${folder.perm === 'prompt' ? ' · 권한 필요' : folder.perm === 'gone' ? ' · 찾을 수 없음' : ''}` : '폴더 미연결 · 다운로드 폴더에 저장'}</div></div>${sw('autoSave', S.autoSave)}</div>
+        <div class="opt"><div class="t"><div class="a">자동 저장</div><div class="b">${S.saveDest === 'drive' ? '구글 드라이브에만 저장' : folder.name ? `${esc(folder.name)}${folder.perm === 'prompt' ? ' · 권한 필요' : folder.perm === 'gone' ? ' · 찾을 수 없음' : ''}` : '폴더 미연결 · 다운로드 폴더에 저장'}</div></div>${sw('autoSave', S.autoSave)}</div>
         <div class="opt"><div class="t"><div class="a">저장 방식</div></div>
           <div class="seg"><button data-sm="original" class="${S.saveMode === 'original' ? 'on' : ''}">원본 PNG</button><button data-sm="convert" class="${S.saveMode === 'convert' ? 'on' : ''}">메타 제거</button></div></div>
         <div class="opt"><div class="t"><div class="a">PNG 최종본만 잡기 ${tip(`생성 중 미리보기는 저장 안 해요`)}</div></div>${sw('pngOnly', S.pngOnly)}</div>
@@ -7031,13 +7063,14 @@ button:hover{background:rgba(255,255,255,.15)}`;
   /* ---------- 새 기능 알림: 버전이 바뀐 뒤 처음 열면 한 번 토스트 ----------
    * 저장: chrome.storage.local 'seenVersion'. 다음 업데이트 때는 WHATS_NEW 의 버전 · 내용만 바꾸면 됨 */
   const WHATS_NEW = {
-    ver: '1.11.0',
+    ver: '1.12.0',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     // 짧게: 버전마다 눈에 띄는 것만 한두 줄 (자잘한 수정은 '그 밖에 N가지'로 묶음)
     notes: [
-      ['1.11.0', ['노션 연동: 그림과 프롬프트를 내 노션에 폴더 · 캐릭터별로 정리 (스튜디오 → 노션)', '저장 폴더를 바꾸면 바로 새 폴더로 인식', '그림 설정을 불러온 뒤 캐릭터가 지워질 수 있던 문제 수정']],
+      ['1.12.0', ['노션 꾸미기: 고른 그림 · 캐릭터 도감 · 청크 모음을 복사하기 쉬운 페이지로 (스튜디오 → 노션)', '골라서 저장: 날짜가 바뀌면 폴더 날짜도 알아서 오늘로']],
+      ['1.11.0', ['저장 폴더를 바꾸면 바로 새 폴더로 인식', '그림 설정을 불러온 뒤 캐릭터가 지워질 수 있던 문제 수정']],
       ['1.10.30', ['NovelAI 기본 청크 창: 폴더 밖으로 끌면 빠지게 · 폴더째 끌어 옮기기']],
       ['1.10.29', ['NovelAI 기본 청크 창: 분류 안에 폴더를 여러 단계로 만들고 접기']],
       ['1.10.28', ['캐릭터 탭 스크롤바를 끌면 탭 크기가 바뀌던 문제 수정', '캐릭터를 켜고 끌 때 성별 메뉴가 뜨던 문제 수정', '탭을 닫았다 열어도 스크롤 자리 유지']],

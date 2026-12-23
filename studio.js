@@ -1,5 +1,6 @@
 import * as X from './shared.js';
 import * as N from './notion.js';
+import * as G from './drive.js';
 
 const { icon, esc, fmtBytes, fmtTime } = X;
 const TRASH = '_휴지통';
@@ -70,7 +71,8 @@ let snippets = init.snippets || {};
 let trCacheN = Object.keys(init.trCache || {}).length;
 let stats = init.stats || { day: '', count: 0 };
 
-const NT = { cfg: await N.getNotion(), run: false, stop: false, busy: false, done: 0, total: 0, token: '', page: '', msg: '', needPage: false, gone: false };
+let GD = await G.getDrive(); // 구글 드라이브 { on, email, root, err }
+const NT = { cfg: await N.getNotion(), run: false, stop: false, busy: false, done: 0, total: 0, token: '', page: '', msg: '', needPage: false, what: '', err: '' };
 const F = { root: await X.getRoot(), perm: 'none' };
 if (F.root) {
   try { F.perm = await X.permState(F.root, false); } catch (e) { F.perm = 'prompt'; }
@@ -84,7 +86,7 @@ const VIEWS = {
   snippets: { icon: 'at', label: '치환', title: '치환어', desc: '프롬프트에 %이름 만 쓰면 생성할 때 저장한 내용으로 바뀌어요' },
   history: { icon: 'history', label: '기록', title: '기록', desc: '생성할 때 쓴 프롬프트와 번역이 자동으로 쌓여요' },
   dict: { icon: 'book', label: '사전', title: '번역 사전', desc: '번역기 전용 단어장 — 이 한글은 항상 이 태그로 번역돼요' },
-  notion: { icon: 'upload', label: '노션', title: '노션', desc: '저장한 그림과 프롬프트를 내 노션에 폴더 · 캐릭터별로 정리해서 올려요' },
+  notion: { icon: 'upload', label: '노션', title: '노션', desc: '고른 그림 · 캐릭터 · 청크를 복사하기 쉬운 노션 페이지로 꾸며요' },
   settings: { icon: 'sliders', label: '설정', title: '설정', desc: '저장 폴더 · 파일 이름 · 변환 · 번역' },
 };
 let view = viewFromHash();
@@ -214,7 +216,7 @@ function renderSide() {
     </div>
     <div class="side-card">
       <div class="h">${icon('download')} 자동 저장 <span class="grow"></span>${sw('data-auto', S.autoSave)}</div>
-      <div class="s">오늘 <b style="color:var(--fg)">${today}</b>장 저장 · ${S.saveMode === 'convert' ? '메타 제거 ' + ({ jpeg: 'JPG', webp: 'WebP' }[S.convFormat] || 'PNG') : '원본 PNG'}</div>
+      <div class="s">오늘 <b style="color:var(--fg)">${today}</b>장 저장 · ${{ drive: '드라이브만', both: '드라이브에도' }[S.saveDest] ? { drive: '드라이브만', both: '드라이브에도' }[S.saveDest] + ' · ' : ''}${S.saveMode === 'convert' ? '메타 제거 ' + ({ jpeg: 'JPG', webp: 'WebP' }[S.convFormat] || 'PNG') : '원본 PNG'}</div>
     </div>`;
   const n = (k, v) => { const el = $(`[data-n="${k}"]`); if (el) el.textContent = v || ''; };
   n('library', L.loaded ? L.files.filter((r) => !inTrash(r)).length.toLocaleString() : '');
@@ -704,7 +706,7 @@ function renderSelbar() {
       : `${n === 1 ? `<button class="btn sm" data-sa="copy">${icon('copy')} 프롬프트</button><button class="btn sm" data-sa="rename">${icon('pencil')} 이름</button>` : ''}
          <button class="btn sm pri" data-sa="convert">${icon('shield')} 메타 제거 변환</button>
          <button class="btn sm" data-sa="move">${icon('move')} 이동</button>
-         <button class="btn sm" data-sa="notion" title="고른 그림을 노션에 올리기">${icon('upload')} 노션</button>
+         <button class="btn sm" data-sa="notion" title="고른 그림을 노션 노트로 꾸미기">${icon('upload')} 노션</button>
          <button class="btn sm" data-sa="zip">${icon('zip')} ZIP</button>
          <button class="btn sm" data-sa="side" title="이미지 옆에 생성 정보 .txt / .json 만들기">${icon('file')} 정보 파일</button>
          <button class="btn sm danger" data-sa="trash">${icon('trash')} 휴지통</button>`}
@@ -720,7 +722,7 @@ function renderSelbar() {
     else if (a === 'convert') openConvertModal(recs);
     else if (a === 'move') openMoveModal(recs);
     else if (a === 'zip') zipRecs(recs);
-    else if (a === 'notion') { exitPick(); notionStart(recs); }
+    else if (a === 'notion') notionPics(recs);
     else if (a === 'side') makeSidecarsBulk(recs);
     else if (a === 'trash') trashRecs(recs);
     else if (a === 'restore') restoreRecs(recs);
@@ -1811,7 +1813,7 @@ function renderDictList() {
  * 설정
  * ------------------------------------------------------------------ */
 /* ------------------------------------------------------------------ *
- * 노션
+ * 노션 꾸미기 — 고른 그림 · 캐릭터 도감 · 청크 모음 (자동으로 올리지 않음)
  * ------------------------------------------------------------------ */
 async function notionConnect(token, page) {
   // 권한 물어보기는 버튼을 누른 바로 그때만 할 수 있어서 맨 먼저
@@ -1820,77 +1822,181 @@ async function notionConnect(token, page) {
   NT.busy = true; NT.msg = ''; viewNotion();
   try {
     const r = await N.connectNotion({ token, page });
-    NT.cfg = r.n; NT.token = ''; NT.page = '';
-    toast(r.made ? '노션에 그림 보관함을 만들었어요' : `전에 만든 보관함에 연결했어요 · 이미 올린 그림 ${r.known}장`, 'ok', 4000);
-    if (r.failed.length) toast(`보기 ${r.failed.length}개(${r.failed.join(', ')})는 만들지 못했어요. 노션에서 직접 더할 수 있어요`, 'info', 6000);
+    NT.cfg = r.n; NT.token = ''; NT.page = ''; NT.needPage = false;
+    toast(r.made ? '노션에 NAI Folio 노트를 만들었어요' : '전에 만든 노트에 이어서 연결했어요', 'ok', 4000);
   } catch (e) { NT.msg = e.message; NT.needPage = e.code === 'needpage' || e.code === 'nopage' || NT.needPage; }
   NT.busy = false;
   if (view === 'notion') viewNotion();
 }
-// recs 가 없으면 폴더 전체 (휴지통 · 변환 사본은 빼고)
-async function notionStart(recs) {
-  if (NT.run) { toast('이미 올리는 중이에요', 'info'); return; }
-  if (!N.notionReady(NT.cfg)) { go('notion'); toast('먼저 노션을 연결해 주세요', 'info'); return; }
-  const all = !recs;
-  if (all) {
-    if (!F.root || F.perm !== 'granted') { toast('먼저 저장 폴더를 연결해 주세요', 'info'); go('library'); return; }
-    if (!L.loaded) { toast('폴더를 읽는 중이에요…', 'info', 1500); await loadLibrary(); }
-    if (!L.loaded) { toast('폴더를 읽지 못했어요', 'err'); return; }
-    recs = L.files.filter((r) => !inTrash(r) && r.dirPath !== CONV_DIR && !r.dirPath.startsWith(CONV_DIR + '/'));
-  }
-  const seen = await N.seenSet(NT.cfg.ds);
-  const todo = recs.filter((r) => !seen.has(N.recKey(r))).sort((a, b) => a.mtime - b.mtime);
-  if (!todo.length) { toast(all ? '새로 올릴 그림이 없어요 · 노션과 맞춰져 있어요' : '고른 그림은 이미 노션에 있어요', 'ok', 3000); return; }
-  if (todo.length > 20) {
-    const min = Math.max(1, Math.round((todo.length * 1.3) / 60));
-    if (!await uiConfirm(`${todo.length.toLocaleString()}장을 노션에 올릴까요?\n그림과 프롬프트가 함께 올라가고, ${min}분쯤 걸려요. 이 탭은 열어 두세요.`)) return;
-  }
-  Object.assign(NT, { run: true, stop: false, done: 0, total: todo.length, made: 0, moved: 0, same: 0, fail: 0, why: '' });
+// 청크 칩 ⟦이름⟧ 을 실제 내용으로 펼침 (복사해서 바로 쓸 수 있게)
+function chunkExpander(snap) {
+  const map = new Map((snap || []).filter((x) => !x.isCategory && x.label).map((x) => [x.label, x.expansion || '']));
+  const go = (t, d) => String(t || '').replace(/⟦([^⟦⟧]+)⟧/g, (a, l) => (map.has(l) && d < 5 ? go(map.get(l), d + 1) : l));
+  return (t) => go(t, 0).trim();
+}
+async function notionChars() {
+  const { charLib, chunkSnap } = await chrome.storage.local.get(['charLib', 'chunkSnap']);
+  const open = chunkExpander(chunkSnap), lib = charLib || {};
+  const chars = (lib.chars || []).map((c) => ({ id: c.id, folder: c.folder || '', name: c.name || '이름 없음', gender: c.gender, color: c.color, src: open(c.src != null ? c.src : c.text), uc: open(c.ucSrc != null ? c.ucSrc : c.ucText) })).filter((c) => c.src || c.uc);
+  const folders = (lib.folders || []).map((f) => ({ id: f.id, name: f.name, color: f.color }));
+  const ids = new Set(folders.map((f) => f.id));
+  const loose = { id: '', name: folders.length ? '폴더 없음' : '내 캐릭터', color: lib.unColor };
+  return { chars, folders: [...folders, loose].map((f) => ({ ...f, chars: chars.filter((c) => (ids.has(c.folder) ? c.folder : '') === f.id) })).filter((f) => f.chars.length) };
+}
+async function notionChunks() {
+  const { chunkSnap = [], chunkSubs } = await chrome.storage.local.get(['chunkSnap', 'chunkSubs']);
+  const open = chunkExpander(chunkSnap), items = chunkSnap.filter((x) => !x.isCategory), subs = (chunkSubs && chunkSubs.subs) || [], at = (chunkSubs && chunkSubs.at) || {};
+  const conv = (x) => ({ label: x.label, text: open(x.expansion), color: x.color });
+  const cats = chunkSnap.filter((x) => x.isCategory).map((c) => {
+    const ord = new Map((c.childOrder || []).map((id, i) => [id, i]));
+    const own = items.filter((x) => x.cat === c.id).sort((a, b) => (ord.has(a.id) ? ord.get(a.id) : 1e6) - (ord.has(b.id) ? ord.get(b.id) : 1e6));
+    const subOf = (x) => { const s = subs.find((y) => y.id === at[x.id] && y.cat === c.id); return s ? s.id : ''; };
+    const tree = (parent, d) => subs.filter((y) => y.cat === c.id && (y.parent || '') === parent && d < 8).map((y) => ({ id: y.id, name: y.name, items: own.filter((x) => subOf(x) === y.id).map(conv), subs: tree(y.id, d + 1) }));
+    return { id: c.id, name: c.label, color: c.color, n: own.length, items: own.filter((x) => !subOf(x)).map(conv), subs: tree('', 0) };
+  });
+  const ids = new Set(cats.map((c) => c.id)), rest = items.filter((x) => !ids.has(x.cat));
+  if (rest.length) cats.push({ id: '_', name: '분류 없음', color: '', n: rest.length, items: rest.map(conv), subs: [] });
+  return cats.filter((c) => c.n);
+}
+const notionCan = () => {
+  if (NT.run) { toast('지금 하는 일이 끝나면 다시 눌러 주세요', 'info'); return false; }
+  if (N.notionReady(NT.cfg)) return true;
+  go('notion'); toast('먼저 노션을 연결해 주세요', 'info');
+  return false;
+};
+// 하는 동안 진행 표시 · 멈추기 · 결과 알림
+async function notionJob(what, total, fn, done) {
+  Object.assign(NT, { run: true, stop: false, done: 0, total, what, err: '' });
   go('notion');
   try {
-    const n = await N.openStore();
-    const q = todo.slice();
-    const work = async () => {
-      for (let r; !NT.stop && (r = q.shift());) {
-        try {
-          const f = await r.handle.getFile();
-          const meta = await metaOf(r).catch(() => null);
-          let w = meta && meta.w, h = meta && meta.h;
-          if (!w || !h) { const b = await createImageBitmap(f); w = b.width; h = b.height; b.close(); }
-          const v = await N.uploadOne(n, { blob: f, name: r.name, dirPath: r.dirPath, meta, t: r.mtime, w, h, key: N.recKey(r) });
-          NT[v === 'new' ? 'made' : v]++;
-        } catch (e) {
-          NT.fail++; NT.why = e.message || String(e);
-          console.warn('[NAI Folio] 노션', r.path, e.message);
-          if (e.status === 401 || e.status === 403 || (e.status === 404 && e.code) || e.code === 'network') NT.stop = true; // 계속해 봐야 똑같이 실패
-        }
-        NT.done++;
-        notionProg();
-      }
-    };
-    await Promise.all([work(), work(), work()]);
-    if (!NT.fail) await N.patchNotion({ err: '', lastAt: Date.now() });
-  } catch (e) { NT.fail = NT.fail || 1; NT.why = e.message; NT.gone = e.code === 'trashed' || e.status === 404; }
+    const r = await fn({ onProgress: () => { NT.done++; notionProg(); }, stopped: () => NT.stop });
+    const [msg, bad] = done(r);
+    NT.err = bad || '';
+    toast(msg, bad ? 'err' : 'ok', 5000);
+  } catch (e) {
+    console.warn('[NAI Folio] 노션', e.message);
+    NT.err = e.message;
+    toast('노션: ' + e.message, 'err', 6000);
+  }
   NT.run = false;
-  const s = [NT.made && `${NT.made}장 올림`, NT.moved && `${NT.moved}장 폴더 바꿈`, NT.same && `${NT.same}장은 이미 있음`, NT.fail && `${NT.fail}장 실패`].filter(Boolean).join(' · ') || '올린 그림이 없어요';
-  toast('노션: ' + s + (NT.why ? ` (${NT.why})` : ''), NT.fail ? 'err' : 'ok', 6000);
+  NT.cfg = await N.getNotion();
   renderSide();
   if (view === 'notion') viewNotion();
 }
 function notionProg() {
   const b = $('#ntProg');
-  if (b) { b.querySelector('i').style.width = (NT.done / NT.total) * 100 + '%'; $('#ntCnt').textContent = `${NT.done.toLocaleString()} / ${NT.total.toLocaleString()}${NT.fail ? ` · 실패 ${NT.fail}` : ''}`; }
+  if (b) { b.querySelector('i').style.width = Math.min(100, (NT.done / NT.total) * 100) + '%'; $('#ntCnt').textContent = `${NT.done} / ${NT.total}`; }
   const el = $('[data-n="notion"]');
   if (el) el.textContent = NT.run ? `${NT.done}/${NT.total}` : '';
+}
+// 고른 그림 → 노트
+function notionPics(recs) {
+  if (!notionCan() || !recs.length) return;
+  const notes = NT.cfg.notes || [];
+  const dirs = [...new Set(recs.map((r) => r.dirPath.split('/').filter((p) => p && !/^\d{4}([-._]?\d{1,2}){0,2}$|^\d{1,2}$/.test(p)).join(' · ')))];
+  const def = (dirs.length === 1 && dirs[0]) || `그림 노트 ${notes.length + 1}`;
+  modal({
+    title: `그림 ${recs.length}장을 노션 노트에`,
+    body: `<div style="max-height:240px;overflow:auto;margin-bottom:4px">
+        ${notes.map((x) => `<label class="radio"><input type="radio" name="nt" value="${esc(x.id)}"><div><div class="rt">${esc(x.name)}</div><div class="rd">이 노트에 이어서</div></div></label>`).join('')}</div>
+      <label class="radio"><input type="radio" name="nt" value="" checked><div class="grow"><div class="rt">새 노트</div><input class="in" id="ntName" value="${esc(def)}" maxlength="80" style="margin-top:6px"></div></label>
+      <p class="cnt" style="margin:8px 0 0">프롬프트가 같은 그림은 한 묶음으로 정리돼요. 노션은 노골적인 성적 · 폭력 그림을 올리는 걸 금지해요.</p>`,
+    actions: [{ label: '취소', act: 'close' }, { label: `${icon('upload')} 올리기`, cls: 'pri', act: 'go' }],
+    onMount(m) { $('#ntName', m.el).addEventListener('focus', () => { $('input[name="nt"][value=""]', m.el).checked = true; }); },
+    async onAction(act, m) {
+      const id = $('input[name="nt"]:checked', m.el).value, name = $('#ntName', m.el).value.trim();
+      if (!id && !name) { toast('노트 이름을 적어 주세요', 'info'); return; }
+      m.close();
+      exitPick();
+      const { chars } = await notionChars();
+      const list = recs.slice().sort((a, b) => a.mtime - b.mtime);
+      await notionJob('그림 노트', list.length, async (o) => {
+        for (const r of list) await metaOf(r).catch(() => null);
+        return N.addPictures({ note: id ? { id } : { name }, chars, recs: list.map((r) => ({ path: r.path, name: r.name, meta: r.meta, file: () => r.handle.getFile() })), ...o });
+      }, (r) => [`노션: ${[r.ok && `${r.ok}장 올림`, r.dup && `${r.dup}장은 이미 있음`, r.fail && `${r.fail}장 실패`].filter(Boolean).join(' · ') || '올린 그림이 없어요'}`, r.fail ? r.why : '']);
+    },
+  });
+}
+// 캐릭터마다 어울리는 최근 그림 찾기 (그 캐릭터만 나온 그림 먼저)
+async function portraits(chars) {
+  const out = new Map();
+  if (!F.root || F.perm !== 'granted') return out;
+  if (!L.loaded) await loadLibrary();
+  const who = N.charMatcher(chars), two = new Map();
+  for (const r of L.files.filter((x) => !inTrash(x)).sort((a, b) => b.mtime - a.mtime).slice(0, 1500)) {
+    if (out.size >= chars.length) break;
+    const m = await metaOf(r).catch(() => null), cs = (m && m.chars) || [];
+    cs.forEach((t) => { const c = who(t); if (c) { const to = cs.length === 1 ? out : two; if (!to.has(c.id)) to.set(c.id, r); } });
+  }
+  two.forEach((r, k) => { if (!out.has(k)) out.set(k, r); });
+  return out;
+}
+async function notionBook() {
+  if (!notionCan()) return;
+  const { folders, chars } = await notionChars();
+  if (!chars.length) { toast('캐릭터 목록이 비어 있어요. NovelAI 페이지의 캐릭터 탭에서 먼저 만들어 주세요', 'info', 4000); return; }
+  const pick = NT.cfg.bookPick || {};
+  const on = (c) => !(pick.off || []).includes(c.id), pics = new Set(pick.pics || []);
+  const m = modal({
+    title: '캐릭터 도감에 넣을 캐릭터',
+    body: `<div class="row" style="margin-bottom:8px"><button class="btn sm" data-b="all">모두 고르기</button><button class="btn sm" data-b="none">모두 빼기</button><span class="grow"></span><button class="btn sm" data-b="pics" disabled>대표 그림 찾는 중…</button></div>
+      <div class="ntpick">${folders.map((f) => `<div class="nf"><b>${esc(f.name)}</b>${f.chars.map((c) => `<label><input type="checkbox" data-c="${esc(c.id)}" ${on(c) ? 'checked' : ''}><span class="nm">${esc(c.name)}</span><button type="button" class="pic" data-p="${esc(c.id)}" hidden title="누르면 대표 그림을 넣거나 빼요"></button></label>`).join('')}</div>`).join('')}</div>
+      <p class="cnt" style="margin:8px 0 0">그림은 자동으로 고른 거라 눌러서 켠 것만 올라가요.</p>`,
+    actions: [{ label: '취소', act: 'close' }, { label: `${icon('upload')} ${NT.cfg.book ? '새로 고치기' : '도감 만들기'}`, cls: 'pri', act: 'go' }],
+    async onAction(act, md) {
+      const sel = new Set([...md.el.querySelectorAll('[data-c]:checked')].map((x) => x.dataset.c));
+      if (!sel.size) { toast('넣을 캐릭터를 골라 주세요', 'info'); return; }
+      md.close();
+      const use = found || new Map();
+      await N.patchNotion({ bookPick: { off: chars.filter((c) => !sel.has(c.id)).map((c) => c.id), pics: [...pics] } });
+      const list = folders.map((f) => ({ ...f, chars: f.chars.filter((c) => sel.has(c.id)).map((c) => { const r = pics.has(c.id) && use.get(c.id); return { ...c, pic: r ? { key: N.recKey(r), name: r.name, file: () => r.handle.getFile() } : null }; }) })).filter((f) => f.chars.length);
+      await notionJob('캐릭터 도감', list.reduce((a, f) => a + 1 + f.chars.length, 0), (o) => N.syncCharacters(list, { ...o, pretty: NT.cfg.pretty }), (r) => [`노션 도감: ${r.made ? `${r.made}칸 새로 씀` : '바뀐 게 없어요'}${r.gone ? ` · ${r.gone}칸 뺌` : ''}`]);
+    },
+  });
+  let found = null;
+  const draw = (id) => { const b = m.el.querySelector(`[data-p="${CSS.escape(id)}"]`); if (b) b.classList.toggle('on', pics.has(id)); };
+  m.el.addEventListener('click', (e) => {
+    const p = e.target.closest('[data-p]'), b = e.target.closest('[data-b]');
+    if (p) { e.preventDefault(); if (pics.has(p.dataset.p)) pics.delete(p.dataset.p); else pics.add(p.dataset.p); draw(p.dataset.p); }
+    else if (b && b.dataset.b === 'pics') { const all = [...found.keys()], add = !all.every((k) => pics.has(k)); all.forEach((k) => { if (add) pics.add(k); else pics.delete(k); draw(k); }); }
+    else if (b) m.el.querySelectorAll('[data-c]').forEach((x) => { x.checked = b.dataset.b === 'all'; });
+  });
+  found = await portraits(chars).catch(() => new Map());
+  const pb = m.el.querySelector('[data-b="pics"]');
+  if (!pb || !m.el.isConnected) return;
+  pb.textContent = found.size ? '대표 그림 모두 켜기 · 끄기' : '맞는 그림을 못 찾았어요';
+  pb.disabled = !found.size;
+  found.forEach((r, id) => loadThumb(r).then((u) => { const b = m.el.querySelector(`[data-p="${CSS.escape(id)}"]`); if (b && u) { b.style.backgroundImage = `url(${u})`; b.hidden = false; draw(id); } }));
+}
+async function notionChunkBook() {
+  if (!notionCan()) return;
+  const cats = await notionChunks();
+  if (!cats.length) { toast('청크를 아직 못 읽었어요. NovelAI 이미지 페이지를 한 번 새로고침한 뒤 다시 눌러 주세요', 'info', 5000); return; }
+  const off = NT.cfg.chunkOff || [];
+  modal({
+    title: '청크 모음에 넣을 분류',
+    body: `<div class="ntpick"><div class="nf">${cats.map((c) => `<label><input type="checkbox" data-c="${esc(c.id)}" ${off.includes(c.id) ? '' : 'checked'}><span class="nm">${esc(c.name)}</span><span class="cnt">${c.n}개</span></label>`).join('')}</div></div>`,
+    actions: [{ label: '취소', act: 'close' }, { label: `${icon('upload')} ${NT.cfg.chunk ? '새로 고치기' : '청크 모음 만들기'}`, cls: 'pri', act: 'go' }],
+    async onAction(act, m) {
+      const sel = new Set([...m.el.querySelectorAll('[data-c]:checked')].map((x) => x.dataset.c));
+      if (!sel.size) { toast('넣을 분류를 골라 주세요', 'info'); return; }
+      m.close();
+      await N.patchNotion({ chunkOff: cats.filter((c) => !sel.has(c.id)).map((c) => c.id) });
+      const list = cats.filter((c) => sel.has(c.id));
+      await notionJob('청크 모음', list.length, (o) => N.syncChunks(list, { ...o, pretty: NT.cfg.pretty }), (r) => [`노션 청크: ${r.made ? `분류 ${r.made}개 새로 씀` : '바뀐 게 없어요'}${r.gone ? ` · ${r.gone}개 뺌` : ''}`]);
+    },
+  });
 }
 function viewNotion() {
   renderTop();
   const n = NT.cfg;
   if (!N.notionReady(n)) {
+    if (!NT.token && n.token) NT.token = n.token; // 1.11.0 에서 표로 연결해 둔 경우 — 토큰은 그대로 씀
     const w = mount(`<div class="onboard">
-      <div class="big">${icon('upload')}</div>
-      <h2>그림과 프롬프트를 내 노션에 정리해요</h2>
-      <p>노션에 보관함을 하나 만들고, 폴더 · 캐릭터 · 모델 · 날짜로 나눠서 올려요. 프롬프트는 복사 버튼이 붙은 칸에 들어가요.</p>
+      <div class="big">${icon('book')}</div>
+      <h2>그림과 프롬프트를 노션에 예쁘게</h2>
+      <p>고른 그림과 캐릭터, 청크를 복사하기 쉬운 노션 페이지로 꾸며 줘요. 누를 때만 올라가요.</p>
+      ${n.ds ? '<div class="tip" style="margin:0 0 18px">정리 방식이 표에서 페이지로 바뀌었어요. 아래 단추를 한 번 더 눌러 주세요. 전에 만든 표는 노션에 그대로 있어요.</div>' : ''}
       <ol class="ntsteps">
         <li><a href="https://www.notion.so/developers/tokens" target="_blank" rel="noopener">노션 토큰 페이지</a>를 열고 <b>New token</b> 을 눌러요.</li>
         <li>이름을 적고 <b>Notion API</b> 를 고른 뒤 <b>Create token</b> 을 눌러 복사해요.</li>
@@ -1901,46 +2007,57 @@ function viewNotion() {
       <label class="lbl" for="ntPage" style="margin-top:12px">넣을 노션 페이지 링크 (${NT.needPage ? '이 토큰은 꼭 필요해요' : '비워 두면 개인 페이지에 만들어요'})</label>
       <input class="in" id="ntPage" autocomplete="off" spellcheck="false" placeholder="https://www.notion.so/…" value="${esc(NT.page)}" ${NT.busy ? 'disabled' : ''}>
       ${NT.msg ? `<div class="nterr">${icon('alert')}<span>${esc(NT.msg)}</span></div>` : ''}
-      <button class="btn pri lg" id="ntGo" style="margin-top:16px" ${NT.busy ? 'disabled' : ''}>${NT.busy ? '<span class="spin"></span> 보관함 만드는 중…' : `${icon('upload')} 노션 연결하기`}</button></div>`);
+      <button class="btn pri lg" id="ntGo" style="margin-top:16px" ${NT.busy ? 'disabled' : ''}>${NT.busy ? '<span class="spin"></span> 노트 만드는 중…' : `${icon('upload')} 노션 연결하기`}</button></div>`);
     const tok = $('#ntTok', w), pg = $('#ntPage', w), run = () => { NT.token = tok.value; NT.page = pg.value; notionConnect(tok.value, pg.value); };
     $('#ntGo', w).addEventListener('click', run);
     [tok, pg].forEach((x) => x.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) run(); }));
     return;
   }
-  const err = NT.gone ? '노션에서 보관함을 찾을 수 없어요. 노션 휴지통에서 되살리거나, 연결을 끊고 다시 연결하면 새로 만들어요' : n.err ? '마지막 자동 올리기가 안 됐어요: ' + n.err : '';
-  const w = mount(`<div class="two"><div class="col">
-      <div class="card"><h3>보관함</h3>
-        <div class="opt"><div class="t"><div class="a">${esc(N.NOTION_TITLE)}</div><div class="b"><span class="dotst ${NT.gone ? 'warn' : 'ok'}"></span>${esc(n.workspace || '노션')}${n.lastAt ? ` · 마지막으로 맞춘 때 ${fmtTime(n.lastAt)}` : ''}</div></div>
-          ${n.url ? `<a class="btn sm" href="${esc(n.url)}" target="_blank" rel="noopener">${icon('external')} 노션에서 열기</a>` : ''}
-          <button class="btn sm ghost" id="ntOff" ${NT.run ? 'disabled' : ''}>끊기</button></div>
-        ${err ? `<div class="nterr">${icon('alert')}<span>${esc(err)}</span></div>` : ''}
-        ${NT.run ? `<div class="prog" id="ntProg"><i style="width:${(NT.done / NT.total) * 100}%"></i></div><div class="row"><span class="cnt" id="ntCnt">${NT.done} / ${NT.total}</span><span class="grow"></span><button class="btn sm" id="ntStop">멈추기</button></div>`
-          : `<button class="btn pri lg" id="ntSync" style="margin-top:8px">${icon('refresh')} 지금 맞추기</button>
-             <p class="cnt" style="margin:10px 0 0">아직 안 올린 그림만 올리고, 폴더를 옮긴 그림은 노션의 폴더 칸을 고쳐요. 라이브러리에서 골라서 올릴 수도 있어요.</p>`}
-      </div></div>
-    <div class="col"><div class="card"><h3>올리는 방법</h3>
-        <div class="opt"><div class="t"><div class="a">새 그림도 자동으로 올리기</div><div class="b">저장될 때마다 그림과 프롬프트를 노션에 올려요</div></div>${sw('id="ntAuto"', n.auto)}</div>
-        <div class="opt"><div class="t"><div class="a">그림 형식 ${tip(`노션 요금제 한도(${Math.floor(n.limit / 1048576)}MB)보다 큰 그림은 원본을 골라도 WebP 로 바꿔 올려요`)}</div></div>
-          <div class="seg" id="ntFmt">${[['original', '원본'], ['webp', '가벼운 WebP']].map(([k, l]) => `<button data-f="${k}" class="${n.format === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-      </div>
-      <div class="card"><h3>이렇게 정리돼요</h3>
-        <div class="opt"><div class="t"><div class="a">폴더</div><div class="b">내 폴더 이름 그대로. 날짜 폴더는 빼고 만든 날 칸에 들어가요</div></div></div>
-        <div class="opt"><div class="t"><div class="a">캐릭터</div><div class="b">캐릭터 목록에 있는 이름과 치환어로 나눠요</div></div></div>
-        <div class="opt"><div class="t"><div class="a">즐겨찾기</div><div class="b">노션에서 체크하면 즐겨찾기 보기에 모여요</div></div></div>
-        <div class="opt"><div class="t"><div class="a">지운 그림</div><div class="b">노션에서 지워도 내 폴더엔 남고, 다시 올라가지 않아요. 내 폴더에서 지운 그림은 노션에 남아요</div></div></div>
+  const link = (u, t) => `<a class="btn sm" href="${esc(u)}" target="_blank" rel="noopener">${icon('external')} ${t || '열기'}</a>`;
+  const dis = NT.run ? 'disabled' : '';
+  const w = mount(`${NT.run ? `<div class="card" style="margin-bottom:14px"><h3>${esc(NT.what)} 꾸미는 중</h3><div class="prog" id="ntProg"><i style="width:${(NT.done / NT.total) * 100}%"></i></div><div class="row"><span class="cnt" id="ntCnt">${NT.done} / ${NT.total}</span><span class="cnt">이 탭은 열어 두세요</span><span class="grow"></span><button class="btn sm" id="ntStop">멈추기</button></div></div>` : ''}
+    ${NT.err && !NT.run ? `<div class="nterr" style="margin:0 0 14px">${icon('alert')}<span>${esc(NT.err)}</span></div>` : ''}
+    <div class="two"><div class="col">
+      <div class="card"><h3>그림 노트</h3>
+        <div class="cd">그림 옆에 프롬프트 복사 칸을 붙여요. 네거티브는 접어 둬요.</div>
+        ${(n.notes || []).map((x) => `<div class="opt"><div class="t"><div class="a">${esc(x.name)}</div></div>${link(x.url)}</div>`).join('')}
+        <button class="btn pri" id="ntPick" style="margin-top:10px" ${dis}>${icon('images')} 라이브러리에서 그림 고르기</button></div>
+      <div class="card"><h3>캐릭터 도감</h3>
+        <div class="cd">캐릭터 목록을 폴더별로, 대표 그림과 복사 칸을 나란히 놓아요.</div>
+        <div class="row"><button class="btn pri" id="ntBook" ${dis}>${icon(n.book ? 'refresh' : 'upload')} ${n.book ? '새로 고치기' : '만들기'}</button>${n.book ? link(n.book.url) : ''}${n.book && n.book.at ? `<span class="cnt">${fmtTime(n.book.at)}</span>` : ''}</div></div>
+      <div class="card"><h3>청크 모음</h3>
+        <div class="cd">청크를 분류와 하위 폴더 그대로 접었다 펴는 칸으로 정리해요.</div>
+        <div class="row"><button class="btn pri" id="ntChunk" ${dis}>${icon(n.chunk ? 'refresh' : 'upload')} ${n.chunk ? '새로 고치기' : '만들기'}</button>${n.chunk ? link(n.chunk.url) : ''}${n.chunk && n.chunk.at ? `<span class="cnt">${fmtTime(n.chunk.at)}</span>` : ''}</div></div>
+    </div><div class="col">
+      <div class="card"><h3>연결</h3>
+        <div class="opt"><div class="t"><div class="a">${esc(N.NOTE_TITLE)}</div><div class="b"><span class="dotst ok"></span>${esc(n.workspace || '노션')}</div></div>${link(n.url, '노션에서 열기')}<button class="btn sm ghost" id="ntOff" ${dis}>끊기</button></div></div>
+      <div class="card"><h3>꾸미는 방법</h3>
+        <div class="opt"><div class="t"><div class="a">긴 프롬프트 줄바꿈</div><div class="b">쉼표 뒤에서 줄을 바꿔 한눈에 보여요. 복사하면 줄바꿈도 같이 들어가요</div></div>${sw('id="ntPretty"', n.pretty !== false)}</div>
+        <div class="opt"><div class="t"><div class="a">그림 형식 ${tip(`노션 무료는 모두 합쳐 512MB 까지라 가벼운 WebP 를 추천해요. 한 장 한도(${Math.floor((n.limit || 5242880) / 1048576)}MB)보다 큰 그림은 원본을 골라도 WebP 로 바꿔요`)}</div></div>
+          <div class="seg" id="ntFmt">${[['webp', '가벼운 WebP'], ['original', '원본']].map(([k, l]) => `<button data-f="${k}" class="${(n.format || 'webp') === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+        <div class="opt"><div class="t"><div class="a">노션에서 더 꾸며도 돼요</div><div class="b">새로 고쳐도 직접 넣은 글과 그림은 남아요. 확장이 만든 칸을 고쳤다면, 그 캐릭터나 분류가 바뀔 때 새것으로 바뀌어요</div></div></div>
       </div></div></div>`);
   const on = (id, ev, fn) => { const el = $(id, w); if (el) el.addEventListener(ev, fn); };
-  on('#ntSync', 'click', () => notionStart());
   on('#ntStop', 'click', (e) => { NT.stop = true; e.target.disabled = true; e.target.textContent = '멈추는 중…'; });
-  on('#ntAuto', 'change', (e) => N.patchNotion({ auto: e.target.checked }));
+  on('#ntPick', 'click', () => { L.pickMode = true; go('library'); toast('그림을 고르고 아래 막대의 노션을 눌러 주세요', 'info', 4000); });
+  on('#ntBook', 'click', notionBook);
+  on('#ntChunk', 'click', notionChunkBook);
+  on('#ntPretty', 'change', (e) => N.patchNotion({ pretty: e.target.checked }));
   on('#ntFmt', 'click', (e) => { const b = e.target.closest('[data-f]'); if (b) N.patchNotion({ format: b.dataset.f }); });
   on('#ntOff', 'click', async () => {
-    if (!await uiConfirm('노션 연결을 끊을까요?\n노션에 올린 그림은 그대로 남고, 이 브라우저에 저장한 토큰은 지워져요.')) return;
-    NT.gone = false; NT.cfg = {};
+    if (!await uiConfirm('노션 연결을 끊을까요?\n노션에 만든 페이지는 그대로 남고, 이 브라우저에 저장한 토큰은 지워져요.')) return;
+    NT.cfg = {}; NT.err = '';
     await chrome.storage.local.remove('notion');
     chrome.permissions.remove({ origins: [N.NOTION_ORIGIN] }).catch(() => {});
     viewNotion();
   });
+}
+
+// 드라이브 연결 (버튼을 누른 바로 그때 권한을 물어봄)
+async function driveConnect() {
+  const ok = await chrome.permissions.request({ origins: [G.DRIVE_ORIGIN] }).catch(() => false);
+  if (!ok) { toast('구글 드라이브에 접속하는 걸 허용해야 연결할 수 있어요', 'info', 3500); return false; }
+  try { GD = await G.connectDrive(); toast('구글 드라이브를 연결했어요', 'ok'); return true; } catch (e) { toast(e.message, 'err', 6000); return false; }
 }
 
 function viewSettings() {
@@ -1979,6 +2096,11 @@ function viewSettings() {
           ${F.root && F.perm !== 'granted' ? `<button class="btn sm pri" data-s="grant">허용</button>` : ''}
           <button class="btn sm" data-s="connect">${F.root ? '변경' : '연결'}</button>
           ${F.root ? `<button class="btn sm ghost" data-s="disconnect">끊기</button>` : ''}</div>
+        ${G.driveReady() ? `<div class="opt"><div class="t"><div class="a">구글 드라이브</div><div class="b">${GD.on ? `<span class="dotst ${GD.err ? 'warn' : 'ok'}"></span>${esc(GD.err || GD.email || '연결됨')}${GD.limit && !GD.err ? ` · ${fmtBytes(GD.usage)} / ${fmtBytes(GD.limit)} 사용` : ''}` : '연결하면 드라이브의 NAI Folio 폴더에 저장할 수 있어요'}</div></div>
+            ${GD.on && GD.root ? `<a class="btn sm" href="https://drive.google.com/drive/folders/${esc(GD.root)}" target="_blank" rel="noopener">${icon('external')} 열기</a>` : ''}
+            <button class="btn sm ${GD.on && !GD.err ? 'ghost' : 'pri'}" data-s="${GD.on && !GD.err ? 'driveOff' : 'driveOn'}">${GD.on && !GD.err ? '끊기' : GD.on ? '다시 연결' : '연결'}</button></div>
+          <div class="opt"><div class="t"><div class="a">저장하는 곳 ${tip('드라이브에 못 올렸을 땐 그림을 잃지 않게 내 폴더나 다운로드 폴더에 대신 저장해요. 드라이브에만 저장한 그림은 라이브러리엔 안 보여요')}</div></div>
+            <div class="seg" id="dest">${[['folder', '내 폴더'], ['drive', '드라이브만'], ['both', '둘 다']].map(([k, l]) => `<button data-ds="${k}" class="${S.saveDest === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>` : ''}
         <div class="opt"><div class="t"><div class="a">권한 없을 때 저장할 다운로드 폴더 ${tip(`권한이 꺼져 있을 때 다운로드/${esc(S.dlFolder)} 에 대신 저장해요`)}</div></div>
           <input class="in" data-k="dlFolder" value="${esc(S.dlFolder)}" style="width:150px;height:34px"></div>
       </div>
@@ -2128,6 +2250,15 @@ function viewSettings() {
     $('#sidefmt').querySelectorAll('[data-sf]').forEach((x) => x.classList.toggle('on', x === b));
     $('#pv').innerHTML = preview();
   });
+  if ($('#dest', w)) $('#dest', w).addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-ds]');
+    if (!b) return;
+    if (b.dataset.ds !== 'folder' && !GD.on && !await driveConnect()) return;
+    await savePatch({ saveDest: b.dataset.ds });
+    toast({ folder: '내 폴더에 저장해요', drive: '구글 드라이브에만 저장해요', both: '내 폴더와 드라이브에 같이 저장해요' }[b.dataset.ds], 'ok');
+    rerender();
+    renderSide();
+  });
   $('#smode', w).addEventListener('click', async (e) => {
     const b = e.target.closest('[data-sm]');
     if (!b) return;
@@ -2156,6 +2287,16 @@ function viewSettings() {
     const a = b.dataset.s;
     if (a === 'grant') regrant();
     else if (a === 'connect') connectFolder();
+    else if (a === 'driveOn') { if (await driveConnect()) rerender(); }
+    else if (a === 'driveOff') {
+      if (!await uiConfirm('구글 드라이브 연결을 끊을까요?\n올린 그림은 드라이브에 그대로 있고, 다음부터는 내 폴더에 저장돼요.')) return;
+      await G.disconnectDrive();
+      GD = {};
+      await savePatch({ saveDest: 'folder' });
+      chrome.permissions.remove({ origins: [G.DRIVE_ORIGIN] }).catch(() => {});
+      rerender();
+      renderSide();
+    }
     else if (a === 'sideAll' || a === 'exportMeta') {
       if (!L.loaded) { toast('폴더를 읽는 중이에요…', 'info', 1500); await loadLibrary(); }
       if (!L.loaded) return;
@@ -2206,7 +2347,8 @@ chrome.storage.onChanged.addListener((ch, area) => {
   if (ch.dict) { dict = ch.dict.newValue || {}; if (view === 'dict') renderDictList(); }
   if (ch.snippets) { snippets = ch.snippets.newValue || {}; if (view === 'snippets') { renderSnList(); renderSnTest(); } }
   if (ch.trCache) trCacheN = Object.keys(ch.trCache.newValue || {}).length;
-  if (ch.notion) { NT.cfg = ch.notion.newValue || {}; if (view === 'notion' && !NT.busy) viewNotion(); }
+  if (ch.drive) GD = ch.drive.newValue || {};
+  if (ch.notion) { NT.cfg = ch.notion.newValue || {}; if (view === 'notion' && !NT.busy && !NT.run) viewNotion(); }
   if (ch.stats) stats = ch.stats.newValue || stats;
   // 다른 스튜디오 탭에서 폴더를 바꿈 → 여기도 그 폴더로
   if (ch.folderId && (ch.folderId.newValue || '') !== (F.id || '')) {

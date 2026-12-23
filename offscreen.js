@@ -4,7 +4,7 @@ import { getRoot, getDir, writeFile, writeText, writeSidecars, computeTarget, co
 // (NovelAI 페이지의 패널도 폴더를 직접 못 만지므로, 사진 목록 · 썸네일도 여기서 만들어 보내 줌)
 chrome.runtime.onMessage.addListener((msg, _sender, send) => {
   if (!msg || msg.target !== 'offscreen') return false;
-  const fn = { write: writeOne, backup, lib: libSafe, charlib, readfile }[msg.type];
+  const fn = { write: writeOne, backup, lib: libSafe, charlib }[msg.type];
   if (!fn) return false;
   fn(msg).then(send, (e) => send({ ok: false, reason: 'error', error: String((e && e.message) || e) }));
   return true;
@@ -165,15 +165,6 @@ function thumbData(f) {
   }).catch(() => null);
 }
 const slimMeta = (m) => (m ? { prompt: m.prompt || '', neg: m.neg || '', chars: m.chars || [], charNegs: m.charNegs || [], seed: m.seed, steps: m.steps, scale: m.scale, sampler: m.sampler, schedule: m.schedule, smea: m.smea, rescale: m.rescale, w: m.w, h: m.h, model: m.model || '', modelName: m.modelName || '', reqType: m.reqType || '', via: m.via || m.source || '' } : null);
-
-// 저장된 그림 하나 읽기 (노션에 자동으로 올릴 때)
-async function readfile(msg) {
-  const root = await grantedRoot();
-  if (!root) return { ok: false, reason: 'perm' };
-  const i = String(msg.path).lastIndexOf('/');
-  const f = await (await (await getDir(root, i < 0 ? '' : msg.path.slice(0, i))).getFileHandle(msg.path.slice(i + 1))).getFile();
-  return { ok: true, name: f.name, dirPath: i < 0 ? '' : msg.path.slice(0, i), mtime: f.lastModified, size: f.size, data: await blobToDataURL(f) };
-}
 
 async function libSafe(msg) {
   try { return await lib(msg); } catch (e) {

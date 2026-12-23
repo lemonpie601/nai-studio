@@ -10,6 +10,7 @@ export const DEFAULTS = {
   subdirTpl: '{date}',
   filenameTpl: 'NAI_{ymd}_{time}_{seed}_{n}',
   dlFolder: 'NovelAI',
+  saveDest: 'folder', // 'folder' 내 폴더 | 'drive' 구글 드라이브만 | 'both' 둘 다
   pngOnly: true,
   sidecar: 'none', // 'none' | 'txt' | 'json' | 'both' — 이미지 옆에 생성 정보 파일 (기본 꺼짐, 설정에서 켬)
   folderBackup: true, // 기록·사전·치환어를 폴더의 _백업 에 계속 저장
