@@ -423,7 +423,7 @@
     // 5) 더 자세한 표현 안에 이미 들어 있는 태그 ('pink hair' ⊂ 'pink hair with blue streaks')
     for (const it of plain) {
       if (!free(it) || (it.words.length < 2 && !NOUN.test(it.key))) continue;
-      const host = plain.find((o) => o !== it && free(o) && o.words.length > it.words.length && (o.key.endsWith(' ' + it.key) || [' with ', ' mixed ', ' over ', ' under ', ' on ', ' in ', ' at ', ' around '].some((w) => ` ${o.key}`.includes(` ${it.key}${w}`)) || (it.words.length > 1 && !/ and /.test(o.key) && o.words[o.words.length - 1] === it.words[it.words.length - 1] && it.words.every((w) => o.words.includes(w)) && o.words.some((w) => !it.words.includes(w) && !/^(?:the|a|an|her|his)$/.test(w)))));
+      const host = plain.find((o) => o !== it && free(o) && o.words.length > it.words.length && (o.key.endsWith(' ' + it.key) || [' with ', ' mixed ', ' over ', ' under ', ' on ', ' in ', ' at ', ' around '].some((w) => ` ${o.key}`.includes(` ${it.key}${w}`)) || (it.words.length > 1 && (/^(?:hair|eyes|skin|bangs|eyelashes|lips)$/.test(it.words[it.words.length - 1]) || NOUN.test(it.words[it.words.length - 1])) && !/ and /.test(o.key) && o.words[o.words.length - 1] === it.words[it.words.length - 1] && it.words.every((w) => o.words.includes(w)) && o.words.some((w) => !it.words.includes(w) && !/^(?:the|a|an|her|his)$/.test(w)))));
       if (!host) continue;
       claim([it, host]);
       add({ kind: 'inside', on: false, why: '아래 긴 표현에 같은 말이 이미 들어 있어요. 일부러 한 번 더 강조한 거면 끄고 두세요', title: '더 자세한 표현에 이미 들어 있음', from: [show(it)], to: show(host), remove: [it.i] });
@@ -487,8 +487,10 @@
     if (P.glued.length) add({ kind: 'glued', on: false, title: '숫자로 끝나는 이름 뒤에 띄어쓰기 넣기', why: "as109:: 처럼 붙여 쓰면 109:: 가 가중치로 읽힐 수 있어요. 한 칸 띄우면 헷갈리지 않아요", from: P.glued.map((i) => P.src.slice(0, i).split(/[,\n]|::/).pop().trim() + '::'), to: P.glued.map((i) => P.src.slice(0, i).split(/[,\n]|::/).pop().trim() + ' ::').join(', '), glued: true });
     if (strong.length >= 4) {
       const lo = Math.min(...strong.map((g) => g.w)), hi = Math.max(...strong.map((g) => g.w)), weight = {};
-      for (const g of strong) weight[g.id] = hi === lo ? 1.3 : Math.round((1.1 + 0.4 * (g.w - lo) / (hi - lo)) * 10) / 10;
-      add({ kind: 'weight', on: false, why: '여러 개를 다 세게 하면 뭐가 중요한지 흐려져요. 센 순서는 지키면서 1.1 ~ 1.5 로 낮춰요. 꼭 나와야 하는 것만 나중에 다시 올려 보세요', title: `1.5 넘는 가중치 ${strong.length}개 낮추기`, from: [`${lo} ~ ${hi}`], to: hi === lo ? '1.3' : '1.1 ~ 1.5', weight });
+      // 1 보다 큰 것은 모두 같은 비율로 줄임 (센 것만 줄이면 원래 약하던 1.5 가 1.6 이던 것보다 세지는 역전이 생김)
+      const down = (w) => Math.round((1 + (w - 1) * 0.5 / (hi - 1)) * 20) / 20;
+      for (const g of P.groups) if (g.w > 1) weight[g.id] = down(g.w);
+      add({ kind: 'weight', on: false, why: '여러 개를 다 세게 하면 뭐가 중요한지 흐려져요. 센 순서는 그대로 두고, 가장 센 것이 1.5 가 되게 모두 같은 비율로 낮춰요. 꼭 나와야 하는 것만 나중에 다시 올려 보세요', title: `1.5 넘는 가중치 ${strong.length}개 낮추기`, from: [hi === lo ? `${hi}` : `${lo} ~ ${hi}`], to: hi === lo ? '1.5' : `${down(lo)} ~ 1.5`, weight });
     }
     const notes = [];
     for (let sg = 0; sg < P.segs; sg++) {

@@ -6915,26 +6915,45 @@ button:hover{background:rgba(255,255,255,.15)}`;
         const name = (c.name || '캐릭터') + t;
         out.push({ name, src: c[f], open: () => tidyShow(name, () => (cmLib().chars.includes(c) ? c[f] || '' : null), (v) => { c[f] = v; delete c.html; delete c.ucHtml; c.t = Date.now(); clSave(); cmRender(); if (cmLib().active.includes(c.id)) cmSync(); return true; }, true) });
       }));
-    } else document.querySelectorAll('.character-prompt-input .ProseMirror').forEach((pm, i) => { if (pm.getClientRects().length && pm.textContent.trim()) out.push({ name: `캐릭터 칸 ${i + 1}`, src: pmToSrc(pm), open: () => tidyField(pm, `캐릭터 칸 ${i + 1}`) }); });
+    } else (clBox() ? cardsOf(clBox()) : []).forEach((card, i) => {
+      for (const uc of [false, true]) {
+        const pm = clField(i + 1, uc, card);
+        if (!pm || !pm.textContent.trim()) continue;
+        const name = `캐릭터 ${i + 1}${uc ? ' 네거티브' : ''}`;
+        out.push({ name, src: pmToSrc(pm), open: () => tidyField(pm, name) });
+      }
+    });
     return out.filter((x) => String(x.src || '').trim());
   }
+  // 지금 칸 목록. 캐릭터를 켜고 끄거나 글을 고치면 저절로 다시 셈
+  let tdyList = [], tdySig = '', tdyTimer = 0;
+  function tidyList(force) {
+    const box = bd.querySelector('[data-r="tg"]');
+    if (!box) return;
+    const list = tidyTargets(), sig = list.map((x) => x.name + '\u0001' + x.src).join('\u0002');
+    if (!force && sig === tdySig) return;
+    tdySig = sig; tdyList = list;
+    const T = globalThis.__nfTidy;
+    box.innerHTML = list.length ? list.map((x, i) => { const A = T.analyze(x.src), n = A.list.length + A.notes.length; return `<button class="btn wide" data-t="${i}" style="justify-content:flex-start"><span>${esc(x.name)}</span><span class="cnt">${x.src.length.toLocaleString()}자</span><span class="grow"></span><span class="cnt">${n ? `제안 ${n}개` : '깨끗해요'}</span></button>`; }).join('') : `<div class="empty">${icon('checks')}정리할 글이 있는 칸이 없어요</div>`;
+  }
   function renderTidyTab() {
-    const T = globalThis.__nfTidy, list = tidyTargets();
+    clearInterval(tdyTimer);
+    tdyTimer = setInterval(() => { if (!UI.open || UI.tab !== 'tidy' || !isActive()) { clearInterval(tdyTimer); return; } if (!document.hidden) tidyList(); }, 1200);
     bd.innerHTML = `
-      <div class="lbl" style="margin:0">지금 칸 ${tip('누르면 제안을 보여 줘요. 고른 것만 바뀌어요')}<span class="grow"></span><button class="ib" data-act="re" title="다시 세기">${icon('replace')}</button></div>
-      <div class="list">${list.length ? list.map((x, i) => { const A = T.analyze(x.src), n = A.list.length + A.notes.length; return `<button class="btn wide" data-t="${i}" style="justify-content:flex-start"><span>${esc(x.name)}</span><span class="cnt">${x.src.length.toLocaleString()}자</span><span class="grow"></span><span class="cnt">${n ? `제안 ${n}개` : '깨끗해요'}</span></button>`; }).join('') : `<div class="empty">${icon('checks')}정리할 글이 있는 칸이 없어요</div>`}</div>
+      <div class="lbl" style="margin:0">지금 칸 ${tip('누르면 제안을 보여 줘요. 고른 것만 바뀌어요. 캐릭터는 켜 둔 것만 나와요')}</div>
+      <div class="list" data-r="tg"></div>
       <div class="card">
         <div class="lbl">붙여넣은 글 ${tip('GPT 가 써 준 문장이나 다른 사람 프롬프트를 칸에 넣기 전에 줄여 볼 수 있어요')}</div>
         <textarea class="ta" data-r="paste" placeholder="여기에 붙여넣고 정리를 눌러요">${esc(TDY.text)}</textarea>
         <div class="row"><button class="btn pri" data-act="go">${icon('checks')} 정리</button><button class="btn" data-act="ins">${icon('plus')} 칸에 넣기</button><button class="btn" data-act="copy">${icon('copy')} 복사</button></div>
       </div>`;
+    tidyList(true);
     const ta = bd.querySelector('[data-r="paste"]');
     bd.oninput = (e) => { if (e.target === ta) TDY.text = ta.value; };
     bd.onclick = (e) => {
       const t = e.target.closest('[data-t]'), b = e.target.closest('[data-act]');
-      if (t) { const x = tidyTargets().find((y) => y.name === list[+t.dataset.t].name); if (x) x.open(); else renderTidyTab(); return; }
+      if (t) { const x = tdyList[+t.dataset.t]; if (x) x.open(); return; }
       if (!b) return;
-      if (b.dataset.act === 're') { renderTidyTab(); return; }
       if (!TDY.text.trim()) { toast('글을 먼저 붙여넣어 주세요', 'info', 1400); return; }
       if (b.dataset.act === 'go') tidyShow('붙여넣은 글', () => TDY.text, (v) => { TDY.text = v; return true; }, true);
       else if (b.dataset.act === 'ins') insertIntoPage(TDY.text.trim(), 'append');
@@ -7400,12 +7419,13 @@ button:hover{background:rgba(255,255,255,.15)}`;
   /* ---------- 새 기능 알림: 버전이 바뀐 뒤 처음 열면 한 번 토스트 ----------
    * 저장: chrome.storage.local 'seenVersion'. 다음 업데이트 때는 WHATS_NEW 의 버전 · 내용만 바꾸면 됨 */
   const WHATS_NEW = {
-    ver: '1.14.0',
+    ver: '1.14.1',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     // 짧게: 버전마다 눈에 띄는 것만 한두 줄 (자잘한 수정은 '그 밖에 N가지'로 묶음)
     notes: [
+      ['1.14.1', ['프롬프트 정리: 가중치를 낮출 때 센 순서가 뒤바뀌던 문제 수정', '정리 칸: 캐릭터를 켜거나 고치면 목록이 저절로 바뀌어요']],
       ['1.14.0', ['그림 즐겨찾기: 그림 왼쪽 위 별을 눌러 모아 보기', '패널에 넣을 칸 고르기: 탭 줄 끝 + 버튼 (새 칸: 정리 · 자주 쓴 태그)']],
       ['1.13.1', ['프롬프트 정리: GPT 가 써 준 긴 문장도 그릴 것만 남겨 짧게 줄여요']],
       ['1.13.0', ['프롬프트 정리: 겹치는 태그 · 긴 표현 · 센 가중치를 찾아서 이유와 함께 보여 주고, 고른 것만 바꿔요 (프롬프트 칸의 정리 버튼)', '치환어의 칸 내용 가져오기에서 줄바꿈이 두 번 들어가던 문제 수정']],
