@@ -6730,24 +6730,26 @@ button:hover{background:rgba(255,255,255,.15)}`;
     let src = get();
     if (!T || src == null) { toast('프롬프트 칸을 한 번 클릭한 뒤 눌러 주세요', 'info'); return; }
     if (!src.trim()) { toast('칸이 비어 있어요', 'info', 1400); return; }
-    const wasOpen = UI.open;
-    if (!wasOpen) togglePanel(true);
-    const pnl = root.querySelector('.panel');
+    const pnl = root.querySelector('.panel'), old = pnl.querySelector('.viewer.tidy');
+    const wasOpen = old && UI.open ? old.__wasOpen : UI.open; // 정리 때문에 연 패널은 끝나면 다시 닫음
+    if (!UI.open) togglePanel(true);
     pnl.querySelectorAll('.viewer').forEach((x) => x.remove());
     const v = document.createElement('div');
     v.className = 'viewer tidy';
+    v.__wasOpen = wasOpen;
     v.setAttribute('role', 'dialog');
     v.setAttribute('aria-label', '프롬프트 정리');
     let A = T.analyze(src), on = new Set(A.list.filter((o) => o.on).map((o) => o.id));
     const show = (t) => esc(t).replace(/⟦([^⟦⟧]+)⟧/g, '$1');
-    const row = (o) => `<label class="hi tdo"><div class="hi-top">${sw(o.id, on.has(o.id))}<b class="grow">${esc(o.title)}</b></div>${o.from ? `<div class="txt open">${o.from.filter((t) => t !== o.to).map((t) => `<s>${show(t)}</s>`).join(', ')}${o.to ? `<span class="arr">→</span><ins>${show(o.to)}</ins>` : ''}</div>` : ''}</label>`;
+    const row = (o) => `<label class="hi tdo"><div class="hi-top">${sw(o.id, on.has(o.id))}<b>${esc(o.title)}</b>${o.why ? tip(o.why) : ''}</div>${o.from ? `<div class="txt open">${(o.from.some((t) => t !== o.to) ? o.from.filter((t) => t !== o.to) : o.from.slice(1)).map((t) => `<s>${show(t)}</s>`).join(', ')}${o.to ? `<span class="arr">→</span><ins>${show(o.to)}</ins>` : ''}</div>` : ''}</label>`;
     const draw = () => {
       const sure = A.list.filter((o) => o.on), ask = A.list.filter((o) => !o.on);
       const sec = (t, info, l) => (l.length ? `<div class="lbl">${t} ${tip(info)}</div><div class="list">${l.map(row).join('')}</div>` : '');
       v.innerHTML = `<div class="vh"><span class="grow nm">프롬프트 정리 · ${esc(title)}</span><button class="ib" data-v="close" title="닫기">${icon('x')}</button></div>
-        <div class="vb">${A.list.length ? '' : `<div class="empty">${icon('check')}정리할 게 없어요<br>조합해서 쓴 표현은 그대로 두는 게 좋아요</div>`}
+        <div class="vb">${A.list.length || A.notes.length ? '' : `<div class="empty">${icon('check')}정리할 게 없어요<br>조합해서 쓴 표현은 그대로 두는 게 좋아요</div>`}
           ${sec('뜻은 그대로인 정리', '글자가 달라지는 만큼 같은 시드라도 그림이 조금 달라질 수 있어요', sure)}
           ${sec('보고 고르세요', '표현이 바뀌어서 그림도 달라질 수 있어요. 바꾼 뒤에도 칸에서 Ctrl+Z 로 되돌릴 수 있어요', ask)}
+          ${A.notes.length ? `<div class="lbl">서로 반대되는 태그 ${tip('일부러 같이 쓴 것일 수 있어서 알려만 드려요. 의도한 게 아니면 칸에서 하나를 지워 주세요')}</div><div class="list">${A.notes.map((n) => `<div class="hi"><div class="txt open">${n.from.map(show).join(' ↔ ')}</div></div>`).join('')}</div>` : ''}
           ${A.unclosed ? '<div class="cnt">닫는 :: 가 없는 가중치가 있어요. 그 뒤의 태그까지 모두 강조돼요.</div>' : ''}
           ${A.list.length ? '<div class="lbl">결과 <span class="grow"></span><span class="cnt" data-n></span></div><div class="card"><div class="txt open" data-pv></div></div>' : ''}</div>
         ${A.list.length ? '<div class="vf"><button class="btn" data-v="all"></button><span class="grow"></span><button class="btn pri" data-v="ok"></button></div>' : ''}`;
@@ -6772,6 +6774,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
     const pickAll = () => { on = on.size === A.list.length ? new Set() : new Set(A.list.map((o) => o.id)); v.querySelectorAll('.tdo input').forEach((c) => { c.checked = on.has(c.dataset.k); }); update(); };
     v.addEventListener('change', (e) => { const id = e.target.dataset.k; if (!id) return; if (e.target.checked) on.add(id); else on.delete(id); update(); });
     v.addEventListener('click', (e) => {
+      if (e.target.closest('.info')) { e.preventDefault(); return; } // 이유를 보려고 누른 것이 스위치를 바꾸지 않게
       const b = e.target.closest('[data-v]');
       if (!b) return;
       if (b.dataset.v === 'close') { close(); return; }
@@ -7206,7 +7209,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     // 짧게: 버전마다 눈에 띄는 것만 한두 줄 (자잘한 수정은 '그 밖에 N가지'로 묶음)
     notes: [
-      ['1.13.0', ['프롬프트 정리: 겹치는 태그 · 긴 표현 · 센 가중치를 찾아서 고른 것만 바꿔요 (프롬프트 칸의 정리 버튼)', '치환어의 칸 내용 가져오기에서 줄바꿈이 두 번 들어가던 문제 수정']],
+      ['1.13.0', ['프롬프트 정리: 겹치는 태그 · 긴 표현 · 센 가중치를 찾아서 이유와 함께 보여 주고, 고른 것만 바꿔요 (프롬프트 칸의 정리 버튼)', '치환어의 칸 내용 가져오기에서 줄바꿈이 두 번 들어가던 문제 수정']],
       ['1.12.1', ['NovelAI 칸에서 복사해 붙여넣으면 줄바꿈이 두 번 들어가던 문제 수정']],
       ['1.12.0', ['노션 꾸미기: 그림을 갤러리 메뉴판으로, 그림체 · 네거티브는 따로 두거나 빼고, 카드 고치기 · 지우기까지 (스튜디오 → 노션)', "확장을 새로고침할 때마다 '지금 크기 저장' 버튼이 늘어나던 문제 수정", '골라서 저장: 날짜가 바뀌면 폴더 날짜도 알아서 오늘로']],
       ['1.11.0', ['저장 폴더를 바꾸면 바로 새 폴더로 인식', '그림 설정을 불러온 뒤 캐릭터가 지워질 수 있던 문제 수정']],
