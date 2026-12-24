@@ -10,6 +10,7 @@ export const DEFAULTS = {
   subdirTpl: '{date}',
   filenameTpl: 'NAI_{ymd}_{time}_{seed}_{n}',
   dlFolder: 'NovelAI',
+  saveDest: 'folder', // 'folder' 내 폴더 | 'drive' 구글 드라이브만 | 'both' 둘 다
   pngOnly: true,
   sidecar: 'none', // 'none' | 'txt' | 'json' | 'both' — 이미지 옆에 생성 정보 파일 (기본 꺼짐, 설정에서 켬)
   folderBackup: true, // 기록·사전·치환어를 폴더의 _백업 에 계속 저장
@@ -46,6 +47,35 @@ export const convOpts = (S) => ({ format: S.convFormat, quality: S.convQuality, 
 // 'original' 은 들어온 형식 그대로
 export const outKind = (fmt, inKind) => (fmt && fmt !== 'original' ? fmt : MIME[inKind] ? inKind : 'png');
 export const FMT_LABEL = { original: '원래 형식', jpeg: 'JPG', png: 'PNG', webp: 'WebP' };
+
+/* ------------------------------------------------------------------ *
+ * 백업 — 확장을 지우거나 다른 컴퓨터로 옮겨도 되살릴 수 있게 (노션 · 드라이브 로그인 정보는 넣지 않음)
+ * ------------------------------------------------------------------ */
+export const BACKUP_KEYS = ['history', 'dict', 'snippets', 'settings', 'charLib', 'chunkStore', 'chunkSubs'];
+export function mergeCharLib(local, file) {
+  const out = Object.assign({}, file);
+  const byId = (arr) => new Map((arr || []).filter((x) => x && x.id).map((x) => [x.id, x]));
+  const fo = byId(file.folders);
+  (local.folders || []).forEach((x) => { if (x && x.id && !fo.has(x.id)) fo.set(x.id, x); });
+  out.folders = [...fo.values()];
+  const ch = byId(file.chars);
+  (local.chars || []).forEach((x) => { if (!x || !x.id) return; const y = ch.get(x.id); if (!y || (+x.t || 0) > (+y.t || 0)) ch.set(x.id, x); });
+  out.chars = [...ch.values()];
+  return out;
+}
+// 백업 파일을 지금 것에 합침 (지금 있는 건 지우지 않음). 기록은 history 를 따로 합치므로 여기서 빼고 돌려줌
+export function mergeBackup(cur, j) {
+  const out = {}, ids = (a, b) => { const m = new Map((b || []).filter((x) => x && x.id).map((x) => [x.id, x])); (a || []).forEach((x) => { if (x && x.id) m.set(x.id, x); }); return [...m.values()]; };
+  if (j.dict) out.dict = Object.assign({}, cur.dict, j.dict);
+  if (j.snippets) out.snippets = Object.assign({}, cur.snippets, j.snippets);
+  if (j.charLib && Array.isArray(j.charLib.chars)) {
+    out.charLib = cur.charLib && (cur.charLib.chars || []).length ? mergeCharLib(cur.charLib, j.charLib) : j.charLib;
+    if (cur.charLib && (cur.charLib.active || []).length) out.charLib = Object.assign({}, out.charLib, { active: cur.charLib.active }); // 지금 켜 둔 캐릭터는 그대로
+  }
+  if (j.chunkStore) { const a = cur.chunkStore || {}, b = j.chunkStore; out.chunkStore = { custom: ids(a.custom, b.custom), cats: ids(a.cats, b.cats), edits: Object.assign({}, b.edits, a.edits) }; }
+  if (j.chunkSubs) { const a = cur.chunkSubs || {}, b = j.chunkSubs; out.chunkSubs = { subs: ids(a.subs, b.subs), at: Object.assign({}, b.at, a.at) }; }
+  return out;
+}
 
 /* ------------------------------------------------------------------ *
  * 유틸

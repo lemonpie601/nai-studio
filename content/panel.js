@@ -25,7 +25,8 @@
     return true;
   }
   // 확장이 다시 켜져 새로 붙는 경우: 옛 패널이 남긴 시트 · 손잡이 · 버튼을 치움 (안 치우면 캐릭터 시트가 둘로 보이고, 눌러도 안 되는 쪽이 남음)
-  if (prev) {
+  // (확장을 새로고침하면 새 패널은 다른 세계에서 돌아 옛 패널의 표시(prev)가 안 보임 → 조건 없이 늘 치움. 처음 열 때는 치울 게 없어서 그대로 지나감)
+  {
     document.querySelectorAll('.nf-acc .image-gen-ai-settings').forEach((ais) => { if (!aiHome(ais)) { const ft = document.querySelector('.image-gen-footer'); if (ft) ft.insertBefore(ais, ft.firstChild); } });
     document.querySelectorAll('[id^="nai-folio"],.nf-acc,.nf-ctabs,.nf-pos,.nf-dock,.nf-stabs,.nf-backdrop,.nf-sresize,.nf-bp-modewrap,.nf-ucre,.nf-csub,.nf-csadd').forEach((x) => x.remove());
     document.querySelectorAll('[data-nf-cm],[data-nf-bp-hide]').forEach((x) => { x.removeAttribute('data-nf-cm'); x.removeAttribute('data-nf-bp-hide'); });
@@ -707,10 +708,13 @@
       it.status = 'saved';
       it.path = r.path || '';
       it.via = r.via || '';
+      if (r.via === 'folder') libDirty = true;
       if (!r.dup) {
         sessionSaved++;
         updateChrome();
-        if (r.via === 'folder') { libDirty = true; toast(`저장됨 · ${folder.name || '폴더'}/${r.path}`, 'ok', 2200); }
+        if (r.driveError) toast(`구글 드라이브에 못 올려서 ${r.via === 'folder' ? '내 폴더' : '다운로드 폴더'}에 저장했어요 · ${r.driveError}`, 'err', 5500);
+        else if (r.via === 'drive') toast(`구글 드라이브에 저장 · ${r.path}`, 'ok', 2200);
+        else if (r.via === 'folder') { toast(`저장됨${r.drive ? ' (드라이브에도)' : ''} · ${folder.name || '폴더'}/${r.path}`, 'ok', 2200); }
         else if (r.fallbackReason === 'rootgone') toast('연결한 폴더를 찾을 수 없어서 다운로드 폴더에 저장했어요. 폴더를 옮기거나 이름을 바꿨다면 스튜디오에서 다시 연결해 주세요', 'err', 5500);
         else if (r.fallbackReason === 'perm') toast('폴더 권한이 꺼져 있어서 다운로드 폴더에 저장했어요. 툴바 아이콘을 눌러 다시 허용해 주세요', 'err', 4500);
         else toast(`다운로드 폴더에 저장 · ${r.path}`, 'ok', 2200);
@@ -1714,7 +1718,8 @@
         if (!wrap) {
           wrap = document.createElement('div');
           wrap.className = 'nf-bp-modewrap';
-          wrap.innerHTML = '<button type="button" data-nf-bpm="1">1칸</button><button type="button" data-nf-bpm="2">2칸</button>';
+          wrap.innerHTML = '<button type="button" data-nf-bpm="1">1칸</button><button type="button" data-nf-bpm="2">2칸</button><button type="button" data-nf-tidy title="겹치는 태그 · 긴 표현 · 센 가중치 찾기">정리</button>';
+          wrap.querySelector('[data-nf-tidy]').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); const kk = wrap.getAttribute('data-nf-bpk'); tidyField(bpPmOf(kk), kk === 'uc' ? '네거티브' : '베이스 프롬프트'); });
           row.appendChild(wrap);
         }
         if (wrap.getAttribute('data-nf-bpk') !== k) wrap.setAttribute('data-nf-bpk', k);
@@ -1724,6 +1729,8 @@
         const b2 = wrap.querySelector('[data-nf-bpm="2"]');
         if (b1) b1.classList.toggle('on', !isTwo);
         if (b2) b2.classList.toggle('on', isTwo);
+        const bt = wrap.querySelector('[data-nf-tidy]');
+        if (bt) bt.style.display = isTwo ? 'none' : ''; // 2칸이면 칸마다 따로 있음
         // 떼어 둔 네거티브: 1칸/2칸 대신 그 자리에 '다시 붙이기' 버튼 (숨긴 NovelAI Reattach 버튼을 대신 누름)
         let re = row.querySelector(':scope > .nf-ucre');
         if (k === 'uc' && ucDetached() && row.closest('.prompt-input-box-undesired-content')) {
@@ -2412,6 +2419,19 @@ svg{flex:none;width:18px;height:18px}
     } catch (e) { /* 처음 */ }
     ckRebuild();
   }
+  // 스튜디오가 노션에 청크를 정리할 수 있게 지금 목록을 남겨 둠 (NovelAI 청크는 이 페이지에서만 읽을 수 있음)
+  let ckSnapT = 0, ckSnapJ = '';
+  function ckSnapSave() {
+    clearTimeout(ckSnapT);
+    ckSnapT = setTimeout(() => {
+      if (!isActive() || !Array.isArray(CK.native) || !CK.native.length) return;
+      const snap = CK.list.map((x) => (x.isCategory ? { id: String(x.id), label: x.label || x.name || '', color: x.color || '', isCategory: true, childOrder: (x.childOrder || []).map(String) } : { id: String(x.id), label: x.label || '', expansion: x.expansion || '', color: x.color || '', cat: String(x.cat || '_') }));
+      const j = JSON.stringify(snap);
+      if (j === ckSnapJ) return;
+      ckSnapJ = j;
+      sset({ chunkSnap: snap }).catch(() => {});
+    }, 1500);
+  }
   const ckStoreSave = () => sset({ chunkStore: CK.store }).catch(() => toast('청크를 저장하지 못했어요', 'err'));
   function ckAsk(force) {
     ckStoreLoad();
@@ -2468,6 +2488,7 @@ svg{flex:none;width:18px;height:18px}
     }
     CK.list = merged;
     CK.byId = new Map(merged.map((x) => [String(x.id), x]));
+    ckSnapSave();
     CK.byLabel = new Map();
     merged.forEach((x) => { if (!x.isCategory && x.label && (!CK.byLabel.has(x.label) || x.custom || x.edited)) CK.byLabel.set(x.label, x); });
     const L = cmLib();
@@ -2850,6 +2871,7 @@ svg{flex:none;width:18px;height:18px}
       if (CK.form && e.key === 'Escape') { CK.form = null; ckRender(true); return; }
       if (CK.form && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); ckSaveForm(); }
     });
+    el.addEventListener('paste', taPaste);
     ['keydown', 'keyup', 'keypress', 'paste', 'copy', 'cut'].forEach((t) => h.addEventListener(t, (e) => e.stopPropagation()));
   }
   function ckRender(force) {
@@ -3546,10 +3568,10 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       ${open ? `<div class="ed${CM.justEdit === c.id ? ' anim' : ''}">
         <div class="r"><input class="nm" data-f="name" value="${esc(c.name)}" placeholder="이름" spellcheck="false">
           <div class="seg">${['Female', 'Male', 'Other'].map((g) => `<button data-g="${g}" class="${(c.gender || 'Other') === g ? 'on' : ''}" title="${g}">${G_ICON[g]} ${{ Female: '여성', Male: '남성', Other: '기타' }[g]}</button>`).join('')}</div></div>
-        <div class="lab-row"><span class="lab">프롬프트</span><button type="button" class="mini pill-ck${CM.pick === c.id ? ' on' : ''}" data-a="ckpick" title="NovelAI 청크를 커서 자리에 칩으로 넣기">${CM.pick === c.id ? '청크 닫기' : '＋ 청크'}</button></div>
+        <div class="lab-row"><span class="lab">프롬프트</span><button type="button" class="mini pill-ck${CM.pick === c.id ? ' on' : ''}" data-a="ckpick" title="NovelAI 청크를 커서 자리에 칩으로 넣기">${CM.pick === c.id ? '청크 닫기' : '＋ 청크'}</button><button type="button" class="mini pill-ck" data-a="tidy" data-tf="src" title="겹치는 태그 · 긴 표현 · 센 가중치 찾기">정리</button></div>
         <div class="ta"><div class="pe" contenteditable="true" data-f="src" spellcheck="false" data-ph="캐릭터 프롬프트 · ${esc(TG())}치환어">${peHtml(c.src)}</div></div>
         ${CM.pick === c.id ? `<div class="pick">${ckTreeHtml()}</div>` : ''}
-        <div class="lab-row"><span class="lab neg">네거티브</span></div>
+        <div class="lab-row"><span class="lab neg">네거티브</span><button type="button" class="mini pill-ck" data-a="tidy" data-tf="ucSrc" title="겹치는 태그 · 긴 표현 · 센 가중치 찾기">정리</button></div>
         <div class="ta"><div class="pe neg" contenteditable="true" data-f="ucSrc" spellcheck="false" data-ph="(비어 있음)">${peHtml(c.ucSrc)}</div></div>
         <div class="ed-ft">
           <span class="sel-wrap" title="폴더"><select data-f="folder">${groups.map(([id, n]) => `<option value="${id}"${(c.folder || '') === id ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></span>
@@ -3673,6 +3695,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       toast(`'${st.name}' 세트로 바꿨어요`, 'ok', 1400);
       return;
     }
+    if (a === 'tidy' && c) { const f = b.dataset.tf; tidyPe(() => CM.el.querySelector(`.ch.open[data-id="${c.id}"] .pe[data-f="${f}"]`), `${c.name || '캐릭터'}${f === 'ucSrc' ? ' 네거티브' : ''}`); return; }
     if (a === 'ckpick' && c) {
       CM.pick = CM.pick === c.id ? '' : c.id;
       ckAsk(true);
@@ -4374,9 +4397,18 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     }
     r.deleteContents();
     r.insertNode(frag);
+    // 줄바꿈으로 끝나는 글은 맨 뒤에 자리만 잡는 <br> 가 하나 더 붙어 있음 (peHtml)
+    // → 뒤에 내용이 있으면 빼고, 없으면 커서를 그 앞에 둠. 예전엔 이어 쓰면 줄바꿈이 두 번 들어갔음
+    let atBr = null;
+    if (last && last.nodeName === 'BR' && last.previousSibling && last.previousSibling.nodeName === 'BR') {
+      let nx = last.nextSibling;
+      while (nx && nx.nodeType === 3 && !nx.data) nx = nx.nextSibling;
+      if (nx) { const keep = last.previousSibling; last.remove(); last = keep; } else atBr = last;
+    }
     if (last) {
       const nr = document.createRange();
-      if (last.nodeType === 3) nr.setStart(last, last.data.length);
+      if (atBr) nr.setStartBefore(atBr);
+      else if (last.nodeType === 3) nr.setStart(last, last.data.length);
       else nr.setStartAfter(last);
       nr.collapse(true);
       if (sel) { sel.removeAllRanges(); sel.addRange(nr); }
@@ -4560,13 +4592,26 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     if (S.snipExpand && hasKnownTokens()) expandFieldsForGenerate();
     setTimeout(() => { const b = findGenButton(); if (b && !b.disabled) b.click(); else toast('지금은 생성할 수 없어요 (생성 버튼이 꺼져 있어요)', 'info', 1800); }, 80);
   }
+  // NovelAI 칸에서 복사한 글: 클립보드의 '글자' 쪽은 줄바꿈마다 빈 줄이 하나씩 더 들어 있음(\n\n) → 문단이 살아 있는 html 쪽을 읽음
+  const pmClip = (html) => (html && /data-pm-slice/.test(html) ? htmlToSrc(html) : '');
+  // 글 상자(textarea)에 붙여넣을 때도 같게. 청크 칩이 섞인 글은 브라우저 기본 붙여넣기에 맡김
+  function taPaste(e) {
+    const ta = e.composedPath()[0];
+    if (!ta || ta.tagName !== 'TEXTAREA' || !e.clipboardData) return;
+    const src = pmClip(e.clipboardData.getData('text/html'));
+    if (!src || src.indexOf('\n') < 0 || /⟦/.test(src)) return;
+    e.preventDefault();
+    if (ta.getRootNode().activeElement === ta && document.execCommand('insertText', false, src)) return; // Ctrl+Z 가 되는 쪽 먼저
+    ta.setRangeText(src, ta.selectionStart, ta.selectionEnd, 'end');
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+  }
   // 붙여넣기: NovelAI 칩은 칩으로, 나머지는 글자로
   function cmPaste(e) {
     const pe = e.target.closest && e.target.closest('.pe');
     if (!pe) return;
     e.preventDefault();
     const dt = e.clipboardData, html = dt.getData('text/html');
-    const src = html && /macro-node/.test(html) ? htmlToSrc(html) : dt.getData('text/plain');
+    const src = pmClip(html) || (html && /macro-node/.test(html) ? htmlToSrc(html) : dt.getData('text/plain').replace(/\r\n?/g, '\n'));
     peInsert(pe, peHtml(src), false);
   }
   // 끌어서 캐릭터 순서 바꾸기 + 폴더 옮기기 (활성 캐릭터 순서도 함께 동기화)
@@ -4762,6 +4807,8 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
 .pane.p2{flex:1 1 0}
 .ph{flex:none;display:flex;align-items:center;gap:6px;padding:4px 8px 0;font-size:11px;font-weight:700;letter-spacing:.02em;color:rgba(248,236,239,.48);user-select:none}
 :host(.uc) .ph{color:rgba(255,176,176,.62)}
+.tdb{all:unset;box-sizing:border-box;cursor:pointer;margin-left:auto;height:20px;display:inline-flex;align-items:center;padding:0 8px;border-radius:999px;font-size:11.5px;font-weight:700;line-height:1;color:rgba(248,236,239,.62)}
+.tdb:hover,.tdb:focus-visible{color:rgb(248,236,239);background:rgba(255,255,255,.08)}
 .pe{flex:1 1 0;min-height:0;overflow-y:auto;padding:4px 10px 8px;outline:none;cursor:text;white-space:pre-wrap;overflow-wrap:anywhere;font:14.5px/1.72 "Source Sans 3","Pretendard Variable",Pretendard,"Malgun Gothic",system-ui,sans-serif}
 .pe:empty::before{content:attr(data-ph);color:rgba(248,236,239,.34);pointer-events:none}
 .nwh{-webkit-box-decoration-break:clone;box-decoration-break:clone}
@@ -4930,12 +4977,12 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     el.style.setProperty('--bp-r', Math.round((LAY[cfg.splitKey] || 0.44) * 100) + '%');
     el.innerHTML = `
       <div class="pane p1">
-        <div class="ph"><span>${cfg.titles[0]}</span></div>
+        <div class="ph"><span>${cfg.titles[0]}</span><button type="button" class="tdb" data-td="0" title="겹치는 태그 · 긴 표현 · 센 가중치 찾기">정리</button></div>
         <div class="pe" contenteditable="true" data-bp="0" spellcheck="false" data-ph="${cfg.phs[0]}"></div>
       </div>
       <div class="div" title="끌어서 상·하 칸 비율 조절 · 두 번 누르면 기본 비율"></div>
       <div class="pane p2">
-        <div class="ph"><span>${cfg.titles[1]}</span></div>
+        <div class="ph"><span>${cfg.titles[1]}</span><button type="button" class="tdb" data-td="1" title="겹치는 태그 · 긴 표현 · 센 가중치 찾기">정리</button></div>
         <div class="pe" contenteditable="true" data-bp="1" spellcheck="false" data-ph="${cfg.phs[1]}"></div>
       </div>`;
     sr.appendChild(el);
@@ -4986,6 +5033,8 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     el.addEventListener('click', (e) => {
       const acB = e.target.closest('[data-ac]');
       if (acB) { cmAcPick(acB.dataset.ac); return; }
+      const td = e.target.closest('[data-td]');
+      if (td) tidyPe(() => st.pe[+td.dataset.td], cfg.titles[+td.dataset.td]);
     });
     el.addEventListener('keydown', (e) => {
       const pe = e.target.closest && e.target.closest('.pe[data-bp]');
@@ -5585,9 +5634,22 @@ button:hover i{opacity:.6}button i:hover{opacity:1!important;background:rgba(255
   };
 
   /* ---------- 골라서 저장 (폴더 · 이름 · 형식 정하기) ---------- */
-  let lastPickDir = null;
+  // 지난번에 고른 폴더: { dir, rule: 그때 규칙 폴더, t: 그 그림의 시각 } — 날짜가 바뀌면 그 안의 날짜도 오늘로 바꿔서 보여 줌
+  // (예전엔 글자 그대로 기억해서, 자정이 지나도 어제 날짜 폴더가 나와 '규칙대로'를 매번 눌러야 했음)
+  let lastPick = null, lastPickDir = null;
+  function pickDirFor(rule, t) {
+    const p = lastPick;
+    if (!p) return null;
+    if (p.dir === p.rule) return rule;
+    if (p.rule && p.dir.startsWith(p.rule + '/')) return rule + p.dir.slice(p.rule.length);
+    const f = (x) => { const d = new Date(x), z = (n) => String(n).padStart(2, '0'); return [`${d.getFullYear()}`, z(d.getMonth() + 1), z(d.getDate())]; };
+    const [y0, m0, d0] = f(p.t), [y1, m1, d1] = f(t || Date.now());
+    if (y0 + m0 + d0 === y1 + m1 + d1) return p.dir;
+    return p.dir.split(`${y0}-${m0}-${d0}`).join(`${y1}-${m1}-${d1}`).split(`${y0}${m0}${d0}`).join(`${y1}${m1}${d1}`)
+      .split('/').map((s, i, a) => (s === `${y0}-${m0}` ? `${y1}-${m1}` : s === d0 && (a[i - 1] === m0 || a[i - 1] === `${y0}-${m0}`) ? d1 : s === m0 && a[i - 1] === y0 ? m1 : s === y0 && a[i + 1] === m0 ? y1 : s)).join('/');
+  }
   let cachedSaveDirs = [];
-  try { lastPickDir = sessionStorage.getItem('nai-studio-pickdir'); } catch (e) { /* 없음 */ }
+  try { const p = JSON.parse(sessionStorage.getItem('nai-studio-pickdir') || 'null'); if (p && typeof p.dir === 'string') lastPick = p; } catch (e) { /* 예전 형식 · 없음 */ }
   const FMT = { jpeg: ['JPG', 'jpg'], png: ['PNG', 'png'], webp: ['WebP', 'webp'] };
   async function openSaveSheet(it) {
     if (!it) { toast('아직 이번 접속에서 생성한 그림이 없어요', 'info'); return; }
@@ -5600,6 +5662,7 @@ button:hover i{opacity:.6}button i:hover{opacity:1!important;background:rgba(255
     v.className = 'viewer savesheet';
     v.innerHTML = `<div class="vh"><span class="grow nm">골라서 저장</span><button class="ib" data-s="close" title="닫기 (Esc)">${icon('x')}</button></div><div class="vb"><div class="empty">불러오는 중…</div></div>`;
     pnl.appendChild(v);
+    setupDrag(pnl, 'pos', null, v.querySelector('.vh'));
     const closeSheet = () => { v.remove(); if (autoOpened && UI.open) togglePanel(false); };
     let mode = S.saveMode === 'convert' ? 'convert' : 'original';
     // 폴더 목록 스캔을 기다리지 않고 저장 이름 · 규칙을 즉시 받아 창을 바로 띄움
@@ -5608,8 +5671,9 @@ button:hover i{opacity:.6}button i:hover{opacity:1!important;background:rgba(255
     if (!tg.ok) { closeSheet(); toast('저장 위치를 못 읽었어요', 'err'); return; }
     const conv = FMT[S.convFormat] || (S.convFormat === 'original' ? FMT[it.kind] : FMT.webp);
     const extOf = () => '.' + (mode === 'convert' ? conv[1] : FMT[it.kind] ? FMT[it.kind][1] : 'png');
-    const base = tg.folder ? tg.folder + '/' : `다운로드/${tg.dlFolder || 'NovelAI'}/`;
+    const base = S.saveDest === 'drive' ? '드라이브/NAI Folio/' : tg.folder ? tg.folder + '/' : `다운로드/${tg.dlFolder || 'NovelAI'}/`;
     let dirs = cachedSaveDirs.slice();
+    lastPickDir = pickDirFor(tg.subdir, it.t);
     const startDir = lastPickDir != null ? lastPickDir : tg.subdir;
     v.querySelector('.vb').innerHTML = `<img class="vimg" src="${it.url}" alt="" style="max-height:210px;object-fit:contain">
       <div class="lbl" style="margin-top:12px">폴더 ${tip('비우면 맨 위에 저장해요. 없는 폴더는 새로 만들어요. / 로 나누면 폴더 안의 폴더')}<span class="grow"></span><button class="btn sm" data-s="newdir" title="지금 폴더 안에 새 폴더 만들기">${icon('plus')} 새 폴더</button></div>
@@ -5659,8 +5723,9 @@ button:hover i{opacity:.6}button i:hover{opacity:1!important;background:rgba(255
       const name = nameIn.value.trim();
       if (!name) { nameIn.focus(); return; }
       lastPickDir = subdir;
+      lastPick = { dir: subdir, rule: tg.subdir, t: it.t || Date.now() };
       if (subdir && !cachedSaveDirs.includes(subdir)) { cachedSaveDirs.push(subdir); cachedSaveDirs.sort(); }
-      try { sessionStorage.setItem('nai-studio-pickdir', subdir); } catch (e) { /* 없음 */ }
+      try { sessionStorage.setItem('nai-studio-pickdir', JSON.stringify(lastPick)); } catch (e) { /* 없음 */ }
       closeSheet();
       await saveItem(it, true, { subdir, name, mode });
     };
@@ -5779,6 +5844,7 @@ button:hover i{opacity:.6}button i:hover{opacity:1!important;background:rgba(255
     if (execInsert(el, text)) toast(mode === 'replace' ? '프롬프트를 교체했어요' : '프롬프트 끝에 추가했어요', 'ok');
     else { copyText(text, true); toast('직접 넣기 실패 → 클립보드에 복사했어요 (Ctrl+V)', 'err'); }
   }
+  const readField = (el) => (isTextField(el) ? el.value : el.classList.contains('ProseMirror') ? srcPlain(pmToSrc(el)) : el.innerText || '');
   async function inlineTranslate(all) {
     let el = editableRoot(document.activeElement);
     if (!el && all) el = findPromptTarget();
@@ -6031,7 +6097,7 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
 .dchip svg{width:12px;height:12px;color:var(--dim)}
 .dchip .c{font-family:var(--mono);font-size:10.5px;color:var(--dim)}
 .viewer{position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;background:var(--panel)}
-.viewer .vh{display:flex;align-items:center;gap:6px;padding:10px 8px 8px 14px;border-bottom:1.5px solid var(--line2)}
+.viewer .vh{cursor:move;user-select:none;touch-action:none;display:flex;align-items:center;gap:6px;padding:10px 8px 8px 14px;border-bottom:1.5px solid var(--line2)}
 .viewer .nm{color:var(--c-title);font-family:var(--serif);font-weight:700;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .viewer .vb{flex:1;overflow-y:auto;padding:12px 14px 16px}
 .viewer .vimg{display:block;width:100%;background:var(--sheet);padding:6px 6px 18px;box-shadow:0 1px 3px rgba(60,40,10,.25)}
@@ -6042,6 +6108,10 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
 .newhint{display:flex;align-items:center;gap:5px;margin-top:6px;font-size:12px;color:var(--acc);font-family:var(--serif)}.newhint[hidden]{display:none}.newhint svg{width:12px;height:12px}.newhint b{font-family:"IBM Plex Mono",Consolas,monospace;font-weight:500;font-size:11.5px}
 .dchips{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;max-height:84px;overflow-y:auto}.dchips:empty{display:none}.dchips button{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:4px;padding:2px 7px;font-size:11.5px;border:1px solid var(--line2);background:var(--sheet);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dchips button:hover{border-color:var(--acc);color:var(--acc)}.dchips svg{width:11px;height:11px;flex:none}.dchips small{color:var(--dim);font-size:10px}
 .savesheet .vf kbd{font:500 10px/1 "IBM Plex Mono",Consolas,monospace;padding:1px 4px;border:1px solid var(--on-line);margin-left:2px}
+.viewer.tidy .vb{display:flex;flex-direction:column;gap:8px;scrollbar-width:thin;scrollbar-color:var(--scroll) transparent}.viewer.tidy .lbl{margin:4px 0 0}
+.tdo{display:block;cursor:pointer}.tdo:hover{border-color:var(--line2)}.tdo .hi-top{margin-bottom:0}.tdo .hi-top b{font-family:var(--serif);font-size:13px}
+.tdo .txt{margin:6px 0 0 41px;cursor:pointer}.tdo s{color:var(--bad);text-decoration-color:var(--bad-line)}.tdo ins{color:var(--acc);text-decoration:none;font-weight:600}.tdo .arr{color:var(--dim);margin:0 6px}
+.viewer.tidy .card .txt{cursor:text;user-select:text}
 .viewer .vf{display:flex;gap:4px;padding:10px 12px;border-top:1.5px solid var(--line2);flex-wrap:wrap}
 .dead{display:flex;align-items:center;gap:8px;padding:8px 10px 8px 14px;background:var(--bad-bg);border-bottom:1px dashed var(--bad);color:var(--bad);font-family:var(--serif);font-size:12.5px}
 .sec{font-family:var(--serif);font-size:13px;font-weight:700;color:var(--fg);margin:4px 0 -4px;padding-bottom:2px;border-bottom:1.5px solid var(--fg);align-self:flex-start}
@@ -6125,6 +6195,7 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
       if (t !== 'paste' && e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); // 안 막으면 크롬이 그 그림을 이 탭에 열어 버려서 NovelAI 가 사라짐
       e.stopPropagation();
     }));
+    host.addEventListener('paste', taPaste);
 
     const tipBox = document.createElement('div');
     tipBox.className = 'tipbox';
@@ -6254,7 +6325,7 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
     dot.style.display = S.autoSave ? 'block' : 'none';
     dot.classList.toggle('warn', folder.perm === 'prompt' || folder.perm === 'gone');
     const sub = root.querySelector('[data-r="sub"]');
-    sub.textContent = S.autoSave ? `자동 저장 켜짐 · ${folder.name || '다운로드 폴더'}${S.project && String(S.subdirTpl || '').includes('{project}') ? ' › ' + S.project : ''}` : '자동 저장 꺼짐';
+    sub.textContent = S.autoSave ? `자동 저장 켜짐 · ${S.saveDest === 'drive' ? '구글 드라이브' : folder.name || '다운로드 폴더'}${S.project && String(S.subdirTpl || '').includes('{project}') ? ' › ' + S.project : ''}` : '자동 저장 꺼짐';
     const nb = root.querySelector('.tab[data-tab="recent"]');
     if (nb) {
       let b = nb.querySelector('.nb');
@@ -6404,9 +6475,9 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
   const SN = { q: '', name: '', text: '', editing: '' };
   function renderSnip() {
     bd.innerHTML = `
-      <div class="row"><span class="cnt">앞에 붙일 기호</span><div class="seg" data-r="trig">${TRIGGERS.map((c) => `<button data-tg="${esc(c)}" class="${TG() === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div></div>
+      <div class="row"><span class="cnt">앞에 붙일 기호</span><div class="seg" data-r="trig">${TRIGGERS.map((c) => `<button data-tg="${esc(c)}" class="${TG() === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div><span class="grow"></span><button class="btn sm" data-act="tidy" title="마지막으로 클릭한 프롬프트 칸에서 겹치는 태그 · 긴 표현 · 센 가중치를 찾아요">칸 정리</button></div>
       <div class="card">
-        <div class="lbl">${SN.editing ? `${esc(TG() + SN.editing)} 고치기` : '새 치환어'} ${tip(`프롬프트 칸에서 ${TG()} 를 치면 목록이 떠요. Enter 로 넣고 Shift+Enter 면 펼쳐서 넣어요. 칸엔 짧게 두면 생성 버튼을 누르는 순간 펼쳐져요. 미리 펼쳐 보려면 Alt+E. 치환어 안에 다른 치환어를 넣어도 돼요.`)}<span class="grow"></span>
+        <div class="lbl"><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0">${SN.editing ? `${esc(TG() + SN.editing)} 고치기` : '새 치환어'}</span> ${tip(`프롬프트 칸에서 ${TG()} 를 치면 목록이 떠요. Enter 로 넣고 Shift+Enter 면 펼쳐서 넣어요. 칸엔 짧게 두면 생성 버튼을 누르는 순간 펼쳐져요. 미리 펼쳐 보려면 Alt+E. 치환어 안에 다른 치환어를 넣어도 돼요.`)}<span class="grow"></span>
           <button class="btn sm" data-act="grab" title="마지막으로 클릭한 프롬프트 칸 내용을 가져와요">${icon('download')} 칸 내용</button>
           <button class="btn sm" data-act="importChunks" title="지금 프롬프트 칸들에 들어 있는 NovelAI 청크를 이름 그대로 치환어로 가져와요. 폴더의 _백업/치환어.txt 에도 남아요.">${icon('download')} NovelAI 청크 가져오기</button></div>
         <div class="row" style="flex-wrap:nowrap;margin-bottom:8px"><span class="snt">${esc(TG())}</span><input class="in" data-r="name" placeholder="이름 (예: 미오)" value="${esc(SN.name)}"></div>
@@ -6480,9 +6551,14 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
         toast(`청크 ${added}개 추가${updated ? ` · ${updated}개 바꿈` : ''}${same ? ` · ${same}개는 이미 있음` : ''}`, 'ok', 2600);
         renderSnip();
       } else if (act === 'cancel') { SN.name = SN.text = SN.editing = ''; renderSnip(); }
+      else if (act === 'tidy') {
+        const bp = bpActivePane();
+        if (bp) tidyPe(() => bp.st.pe[bp.idx], bp.title);
+        else tidyField(findPromptTarget(), '프롬프트');
+      }
       else if (act === 'grab') {
         const el = findPromptTarget();
-        const t = el ? (isTextField(el) ? el.value : el.innerText || '').trim() : '';
+        const t = el ? readField(el).trim() : ''; // (innerText 는 NovelAI 칸의 줄바꿈을 두 번으로 읽음)
         if (!t) { toast('프롬프트 칸을 한 번 클릭한 뒤 눌러 주세요', 'info'); return; }
         SN.text = t;
         renderSnip();
@@ -6646,6 +6722,103 @@ button:hover{background:rgba(255,255,255,.15)}`;
     addEventListener('keydown', onKey, true);
   }
 
+  /* ---------------- 프롬프트 정리 ----------------
+   * 규칙은 content/tidy.js. 여기는 고르는 창만. 고른 것만 바꾸고, 바뀐 뒤엔 Ctrl+Z 로 되돌릴 수 있음 */
+  // 패널 안의 '크게 보기'(.viewer) 와 같은 틀 · 같은 카드 · 스위치 · 버튼을 씀
+  function tidyShow(title, get, set) {
+    const T = globalThis.__nfTidy;
+    let src = get();
+    if (!T || src == null) { toast('프롬프트 칸을 한 번 클릭한 뒤 눌러 주세요', 'info'); return; }
+    if (!src.trim()) { toast('칸이 비어 있어요', 'info', 1400); return; }
+    const pnl = root.querySelector('.panel'), old = pnl.querySelector('.viewer.tidy');
+    const wasOpen = old && UI.open ? old.__wasOpen : UI.open; // 정리 때문에 연 패널은 끝나면 다시 닫음
+    if (!UI.open) togglePanel(true);
+    pnl.querySelectorAll('.viewer').forEach((x) => x.remove());
+    const v = document.createElement('div');
+    v.className = 'viewer tidy';
+    v.__wasOpen = wasOpen;
+    v.setAttribute('role', 'dialog');
+    v.setAttribute('aria-label', '프롬프트 정리');
+    let A = T.analyze(src), on = new Set(A.list.filter((o) => o.on).map((o) => o.id));
+    const show = (t) => esc(t).replace(/⟦([^⟦⟧]+)⟧/g, '$1');
+    const row = (o) => `<label class="hi tdo"><div class="hi-top">${sw(o.id, on.has(o.id))}<b>${esc(o.title)}</b>${o.why ? tip(o.why) : ''}</div>${o.from ? `<div class="txt open">${(o.from.some((t) => t !== o.to) ? o.from.filter((t) => t !== o.to) : o.from.slice(1)).map((t) => `<s>${show(t)}</s>`).join(', ')}${o.to ? `<span class="arr">→</span><ins>${show(o.to)}</ins>` : ''}</div>` : ''}</label>`;
+    const draw = () => {
+      const sure = A.list.filter((o) => o.on), ask = A.list.filter((o) => !o.on);
+      const sec = (t, info, l) => (l.length ? `<div class="lbl">${t} ${tip(info)}</div><div class="list">${l.map(row).join('')}</div>` : '');
+      v.innerHTML = `<div class="vh"><span class="grow nm">프롬프트 정리 · ${esc(title)}</span><button class="ib" data-v="close" title="닫기">${icon('x')}</button></div>
+        <div class="vb">${A.list.length || A.notes.length ? '' : `<div class="empty">${icon('check')}정리할 게 없어요<br>조합해서 쓴 표현은 그대로 두는 게 좋아요</div>`}
+          ${sec('뜻은 그대로인 정리', '글자가 달라지는 만큼 같은 시드라도 그림이 조금 달라질 수 있어요', sure)}
+          ${sec('보고 고르세요', '표현이 바뀌어서 그림도 달라질 수 있어요. 바꾼 뒤에도 칸에서 Ctrl+Z 로 되돌릴 수 있어요', ask)}
+          ${A.notes.length ? `<div class="lbl">서로 반대되는 태그 ${tip('일부러 같이 쓴 것일 수 있어서 알려만 드려요. 의도한 게 아니면 칸에서 하나를 지워 주세요')}</div><div class="list">${A.notes.map((n) => `<div class="hi"><div class="txt open">${n.from.map(show).join(' ↔ ')}</div></div>`).join('')}</div>` : ''}
+          ${A.unclosed ? '<div class="cnt">닫는 :: 가 없는 가중치가 있어요. 그 뒤의 태그까지 모두 강조돼요.</div>' : ''}
+          ${A.list.length ? '<div class="lbl">결과 <span class="grow"></span><span class="cnt" data-n></span></div><div class="card"><div class="txt open" data-pv></div></div>' : ''}</div>
+        ${A.list.length ? '<div class="vf"><button class="btn" data-v="all"></button><span class="grow"></span><button class="btn pri" data-v="ok"></button></div>' : ''}`;
+      setupDrag(pnl, 'pos', null, v.querySelector('.vh')); // 이 화면이 패널 머리를 덮으므로 여기를 잡고 옮김
+      update();
+    };
+    const out = () => T.apply(src, A.list.filter((o) => on.has(o.id)));
+    const update = () => {
+      const pv = v.querySelector('[data-pv]');
+      if (!pv) return;
+      const t = out(), n = on.size;
+      pv.innerHTML = show(t) || '(비어 있음)';
+      v.querySelector('[data-n]').textContent = `${src.length.toLocaleString()}자 → ${t.length.toLocaleString()}자`;
+      v.querySelector('[data-v="all"]').textContent = n === A.list.length ? '모두 끄기' : '모두 켜기';
+      const ok = v.querySelector('[data-v="ok"]');
+      ok.innerHTML = `${icon('check')} ${n ? n + '개 ' : ''}적용`; ok.disabled = t === src;
+    };
+    const close = () => { v.remove(); removeEventListener('keydown', onKey, true); if (!wasOpen && UI.open) togglePanel(false); };
+    const onKey = (e) => {
+      if (!v.isConnected) { removeEventListener('keydown', onKey, true); return; }
+      if (e.key === 'Escape' && UI.open) { e.preventDefault(); e.stopImmediatePropagation(); close(); }
+    };
+    const pickAll = () => { on = on.size === A.list.length ? new Set() : new Set(A.list.map((o) => o.id)); v.querySelectorAll('.tdo input').forEach((c) => { c.checked = on.has(c.dataset.k); }); update(); };
+    v.addEventListener('change', (e) => { const id = e.target.dataset.k; if (!id) return; if (e.target.checked) on.add(id); else on.delete(id); update(); });
+    v.addEventListener('click', (e) => {
+      if (e.target.closest('.info')) { e.preventDefault(); return; } // 이유를 보려고 누른 것이 스위치를 바꾸지 않게
+      const b = e.target.closest('[data-v]');
+      if (!b) return;
+      if (b.dataset.v === 'close') { close(); return; }
+      if (b.dataset.v === 'all') { pickAll(); return; }
+      const now = get();
+      if (now == null) { toast('칸이 닫혀서 바꾸지 못했어요', 'err'); close(); return; }
+      if (now !== src) { // 창을 연 사이 내용이 바뀌었으면 덮어쓰지 않고 다시 찾음
+        src = now; A = T.analyze(src); on = new Set(A.list.filter((o) => o.on).map((o) => o.id)); draw();
+        toast('그 사이 내용이 바뀌어서 다시 찾았어요', 'info'); return;
+      }
+      const t = out(), n = on.size;
+      close();
+      if (set(t) === false) toast('칸에 넣지 못했어요', 'err'); else toast(`${n}가지를 정리했어요 · Ctrl+Z 로 되돌리기`, 'ok');
+    });
+    addEventListener('keydown', onKey, true);
+    pnl.appendChild(v);
+    draw();
+  }
+  // 확장 편집칸 (2칸 · 캐릭터). 목록이 다시 그려질 수 있어서 칸은 그때그때 다시 찾음
+  function tidyPe(find, title) {
+    tidyShow(title, () => { const pe = find(); return pe ? peSrc(pe) : null; }, (t) => {
+      const pe = find();
+      if (!pe) return false;
+      peUndoState(pe, true);
+      pe.innerHTML = peHtml(t);
+      pe.focus({ preventScroll: true });
+      peSetOffsets(pe, t.length, t.length);
+      peUndoRecord(pe, true);
+      pe.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    });
+  }
+  // NovelAI 칸을 바로 (1칸 · 스크롤 줄이기를 끈 화면)
+  function tidyField(el, title) {
+    const live = () => el && el.isConnected;
+    tidyShow(title, () => (!live() ? null : isTextField(el) ? el.value : pmToSrc(el)), (t) => {
+      if (!live()) return false;
+      if (!isTextField(el)) return clWrite(el, srcToHtml(t), srcPlain(t), t);
+      el.focus(); el.select();
+      return execInsert(el, t);
+    });
+  }
+
   /* ---------------- 사전 ---------------- */
   const D = { q: '', ko: '', en: '' };
   function renderDict() {
@@ -6779,8 +6952,8 @@ button:hover{background:rgba(255,255,255,.15)}`;
     const box = bd.querySelector('[data-r="libbody"]');
     if (!box) return;
     if (LIB.err) {
-      const msg = { nofolder: '아직 폴더를 연결하지 않았어요', perm: '폴더 권한이 꺼져 있어요 · 툴바의 NAI Folio 아이콘을 눌러 허용해 주세요', invalidated: '확장 프로그램이 업데이트됐어요 · 페이지를 새로고침해 주세요' }[LIB.err] || '폴더를 읽지 못했어요: ' + LIB.err;
-      box.innerHTML = `<div class="empty">${icon('folder')}${esc(msg)}${LIB.err === 'nofolder' ? `<br><button class="btn sm" data-act="studio" style="margin-top:10px">스튜디오에서 연결하기</button>` : ''}</div>`;
+      const msg = { nofolder: S.saveDest === 'drive' ? '구글 드라이브에만 저장하고 있어서 여기엔 안 보여요 · 드라이브의 NAI Folio 폴더를 열어 주세요' : '아직 폴더를 연결하지 않았어요', rootgone: '연결한 폴더를 찾을 수 없어요 · 스튜디오에서 다시 연결해 주세요', perm: '폴더 권한이 꺼져 있어요 · 툴바의 NAI Folio 아이콘을 눌러 허용해 주세요', invalidated: '확장 프로그램이 업데이트됐어요 · 페이지를 새로고침해 주세요' }[LIB.err] || '폴더를 읽지 못했어요: ' + LIB.err;
+      box.innerHTML = `<div class="empty">${icon('folder')}${esc(msg)}${(LIB.err === 'nofolder' && S.saveDest !== 'drive') || LIB.err === 'rootgone' ? `<br><button class="btn sm" data-act="studio" style="margin-top:10px">스튜디오에서 연결하기</button>` : ''}</div>`;
       return;
     }
     if (LIB.loading && !LIB.items.length) { box.innerHTML = `<div class="empty"><span class="spin" style="display:inline-block;border-color:var(--line2);border-top-color:var(--fg)"></span><br>폴더 읽는 중…</div>`; return; }
@@ -6798,7 +6971,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
   function folderChanged() {
     LIB.gen = (LIB.gen || 0) + 1;
     Object.assign(LIB, { dir: '', day: '', days: [], q: '', items: [], total: 0, dirs: [], err: '', folder: '' });
-    cachedSaveDirs = []; lastPickDir = '';
+    cachedSaveDirs = []; lastPick = null; lastPickDir = null;
     try { sessionStorage.removeItem('nai-studio-pickdir'); } catch (e) { /* 없음 */ }
     libDirty = true;
   }
@@ -6834,6 +7007,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
     v.className = 'viewer';
     v.innerHTML = `<div class="vh"><span class="grow nm">${esc(p.split('/').pop())}</span><button class="ib" data-v="close" title="닫기">${icon('x')}</button></div><div class="vb"><div class="empty">불러오는 중…</div></div>`;
     pnl.appendChild(v);
+    setupDrag(pnl, 'pos', null, v.querySelector('.vh'));
     v.addEventListener('click', (e) => {
       const b = e.target.closest('[data-v]');
       if (!b) return;
@@ -6865,8 +7039,8 @@ button:hover{background:rgba(255,255,255,.15)}`;
 
   function renderRecent() {
     if (LIB.mode === 'folder') return renderFolder();
-    const goneF = S.autoSave && folder.perm === 'gone', warn = S.autoSave && (folder.perm === 'prompt' || goneF);
-    const where = folder.name || '다운로드/NovelAI';
+    const goneF = S.saveDest !== 'drive' && S.autoSave && folder.perm === 'gone', warn = S.saveDest !== 'drive' && S.autoSave && (folder.perm === 'prompt' || goneF);
+    const where = S.saveDest === 'drive' ? '구글 드라이브' : folder.name || '다운로드/NovelAI';
     bd.innerHTML = `
       <div class="row">${modeSeg()}</div>
       <div class="hero ${warn ? 'warn' : ''}">
@@ -6875,7 +7049,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
           <div class="t2">${goneF ? '연결한 폴더를 찾을 수 없어서 다운로드 폴더에 저장 중 · 스튜디오에서 다시 연결해 주세요' : warn ? '지금은 다운로드 폴더에 대신 저장 중 · 툴바의 NAI Folio 아이콘을 눌러 허용' : S.autoSave ? `${where} · ${S.saveMode === 'convert' ? '메타 제거 ' + ({ jpeg: 'JPG', webp: 'WebP' }[S.convFormat] || 'PNG') : '원본 PNG'}` : '꺼짐 · 아래 그림을 눌러 골라서 저장 (Alt+S 최근 그림)'}</div></div>
         ${sw('autoSave', S.autoSave)}
       </div>
-      ${!folder.name ? `<button class="btn wide" data-act="studio">${icon('folder')} 내 폴더 연결하기 (스튜디오)</button>` : ''}
+      ${!folder.name && S.saveDest !== 'drive' ? `<button class="btn wide" data-act="studio">${icon('folder')} 내 폴더 연결하기 (스튜디오)</button>` : ''}
       <div class="card" style="padding:10px 12px">
         <div class="row" style="flex-wrap:nowrap"><span class="cnt" style="flex:none">폴더 나누기</span><span class="grow" style="font-family:var(--serif);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(dirRuleLabel())}</span>
           <button class="btn sm" data-act="studio" title="스튜디오 설정에서 바꾸기">바꾸기</button></div>
@@ -6924,7 +7098,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
     bd.innerHTML = `
       <div class="sec">저장</div>
       <div class="card">
-        <div class="opt"><div class="t"><div class="a">자동 저장</div><div class="b">${folder.name ? `${esc(folder.name)}${folder.perm === 'prompt' ? ' · 권한 필요' : folder.perm === 'gone' ? ' · 찾을 수 없음' : ''}` : '폴더 미연결 · 다운로드 폴더에 저장'}</div></div>${sw('autoSave', S.autoSave)}</div>
+        <div class="opt"><div class="t"><div class="a">자동 저장</div><div class="b">${S.saveDest === 'drive' ? '구글 드라이브에만 저장' : folder.name ? `${esc(folder.name)}${folder.perm === 'prompt' ? ' · 권한 필요' : folder.perm === 'gone' ? ' · 찾을 수 없음' : ''}` : '폴더 미연결 · 다운로드 폴더에 저장'}</div></div>${sw('autoSave', S.autoSave)}</div>
         <div class="opt"><div class="t"><div class="a">저장 방식</div></div>
           <div class="seg"><button data-sm="original" class="${S.saveMode === 'original' ? 'on' : ''}">원본 PNG</button><button data-sm="convert" class="${S.saveMode === 'convert' ? 'on' : ''}">메타 제거</button></div></div>
         <div class="opt"><div class="t"><div class="a">PNG 최종본만 잡기 ${tip(`생성 중 미리보기는 저장 안 해요`)}</div></div>${sw('pngOnly', S.pngOnly)}</div>
@@ -7031,13 +7205,16 @@ button:hover{background:rgba(255,255,255,.15)}`;
   /* ---------- 새 기능 알림: 버전이 바뀐 뒤 처음 열면 한 번 토스트 ----------
    * 저장: chrome.storage.local 'seenVersion'. 다음 업데이트 때는 WHATS_NEW 의 버전 · 내용만 바꾸면 됨 */
   const WHATS_NEW = {
-    ver: '1.11.0',
+    ver: '1.13.0',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     // 짧게: 버전마다 눈에 띄는 것만 한두 줄 (자잘한 수정은 '그 밖에 N가지'로 묶음)
     notes: [
-      ['1.11.0', ['노션 연동: 그림과 프롬프트를 내 노션에 폴더 · 캐릭터별로 정리 (스튜디오 → 노션)', '저장 폴더를 바꾸면 바로 새 폴더로 인식', '그림 설정을 불러온 뒤 캐릭터가 지워질 수 있던 문제 수정']],
+      ['1.13.0', ['프롬프트 정리: 겹치는 태그 · 긴 표현 · 센 가중치를 찾아서 이유와 함께 보여 주고, 고른 것만 바꿔요 (프롬프트 칸의 정리 버튼)', '치환어의 칸 내용 가져오기에서 줄바꿈이 두 번 들어가던 문제 수정']],
+      ['1.12.1', ['NovelAI 칸에서 복사해 붙여넣으면 줄바꿈이 두 번 들어가던 문제 수정']],
+      ['1.12.0', ['노션 꾸미기: 그림을 갤러리 메뉴판으로, 그림체 · 네거티브는 따로 두거나 빼고, 카드 고치기 · 지우기까지 (스튜디오 → 노션)', "확장을 새로고침할 때마다 '지금 크기 저장' 버튼이 늘어나던 문제 수정", '골라서 저장: 날짜가 바뀌면 폴더 날짜도 알아서 오늘로']],
+      ['1.11.0', ['저장 폴더를 바꾸면 바로 새 폴더로 인식', '그림 설정을 불러온 뒤 캐릭터가 지워질 수 있던 문제 수정']],
       ['1.10.30', ['NovelAI 기본 청크 창: 폴더 밖으로 끌면 빠지게 · 폴더째 끌어 옮기기']],
       ['1.10.29', ['NovelAI 기본 청크 창: 분류 안에 폴더를 여러 단계로 만들고 접기']],
       ['1.10.28', ['캐릭터 탭 스크롤바를 끌면 탭 크기가 바뀌던 문제 수정', '캐릭터를 켜고 끌 때 성별 메뉴가 뜨던 문제 수정', '탭을 닫았다 열어도 스크롤 자리 유지']],

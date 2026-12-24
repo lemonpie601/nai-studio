@@ -475,3 +475,50 @@ details[open] > summary::before { content: "▾ "; }
 .nterr { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; color: var(--bad); font-size: 13px; line-height: 1.6; }
 .nterr svg { width: 15px; height: 15px; flex: none; margin-top: 3px; }
 a.btn { text-decoration: none; }
+.ntpick { max-height: 46vh; overflow: auto; border: 1px solid var(--line); background: var(--sheet); padding: 4px 12px 10px; }
+.ntpick .nf > b { display: block; margin: 10px 0 2px; font-family: var(--serif); font-size: 13px; color: var(--mut); }
+.ntpick label { display: flex; align-items: center; gap: 9px; min-height: 34px; cursor: pointer; font-size: 13.5px; }
+.ntpick .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ntpick input { accent-color: var(--fg); }
+.ntpick .pic { all: unset; cursor: pointer; width: 44px; height: 44px; margin: 3px 0; background: center 20% / cover; opacity: .3; filter: grayscale(1); border: 2px solid transparent; }
+.ntpick .pic.on { opacity: 1; filter: none; border-color: var(--acc); }
+.ntpick .pic[hidden] { display: none; }
+.ntpick .pic:focus-visible { outline: 2px solid var(--acc); }
+.ntico { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 8px; }
+.ntico button { all: unset; cursor: pointer; width: 32px; height: 32px; display: grid; place-items: center; font-size: 18px; border: 1px solid transparent; }
+.ntico button:hover { background: var(--wash); }
+.ntico button.on { border-color: var(--fg); background: var(--panel); }
+.ntheme { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
+.ntheme button { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 5px 8px 5px 5px; border: 1px solid var(--line); background: var(--sheet); font-size: 13px; }
+.ntheme button:hover { border-color: var(--line2); }
+.ntheme button.on { border-color: var(--fg); box-shadow: 2px 2px 0 var(--acc-line); }
+.ntheme button[disabled] { opacity: .5; pointer-events: none; }
+.ntheme i { font-style: normal; width: 34px; height: 28px; display: grid; place-items: center; font-size: 16px; }
+.ntico button:focus-visible, .ntheme button:focus-visible { outline: 2px solid var(--acc); }
+.ntrisk { display: flex; align-items: center; gap: 9px; margin-top: 10px; padding: 9px 12px; border: 1px dashed var(--bad); font-size: 13px; cursor: pointer; }
+.ntrisk input { accent-color: var(--bad); }
+.ntopts { margin-top: 10px; border-top: 1px solid var(--line2); }
+.ntopts .opt { padding: 8px 0; flex-wrap: wrap; }
+.ntsp { max-height: 210px; overflow-y: auto; white-space: pre-wrap; word-break: break-word; font: 12px/1.75 var(--mono); padding: 10px 12px; background: var(--sheet); border: 1px solid var(--line); }
+.ntsp span { cursor: pointer; border-radius: 2px; }
+.ntsp span:hover { outline: 1px solid var(--acc); }
+.ntsp .st { background: color-mix(in srgb, var(--acc) 20%, transparent); }
+.ntsp.drop .st { background: color-mix(in srgb, var(--bad) 16%, transparent); text-decoration: line-through; opacity: .7; }
+.ntmh { margin: 0 4px; font-family: var(--serif); font-size: 19px; font-weight: 700; }
+.ntcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 8px; }
+.ntc { display: flex; align-items: center; gap: 9px; padding: 8px 8px 8px 10px; background: var(--panel); border: 1px solid var(--line); }
+.ntc.on { border-color: var(--acc); }
+.ntc .ph { all: unset; cursor: pointer; flex: none; width: 52px; height: 62px; display: grid; place-items: center; font-size: 22px; background: var(--sheet) center 20% / cover; border: 1px solid var(--line); }
+.ntc .ph:focus-visible { outline: 2px solid var(--acc); }
+.ntc .tx { flex: 1; min-width: 0; }
+.ntc b { display: block; font-family: var(--serif); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ntc .cp { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; max-height: 42px; overflow: hidden; }
+.ntc .cp span { padding: 0 6px; font-size: 11px; line-height: 18px; background: var(--sheet); border: 1px solid var(--line); color: var(--mut); }
+.ntc input, .ntcards input { accent-color: var(--fg); }
+.nted { max-height: 62vh; overflow-y: auto; padding-right: 6px; }
+.nted .ta { width: 100%; padding: 9px 11px; font-size: 12.5px; line-height: 1.6; resize: vertical; }
+.ntgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+.ntgrid .sel { height: 34px; padding: 0 8px; }
+.ntsp { text-align: left; }
+.nted .ta { background-image: none; }
+.ntgrid .sel { width: 100%; }
