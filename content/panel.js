@@ -983,7 +983,7 @@
 [data-nf-popt="1"] > :not([data-nf-popt-row]){height:auto!important;min-height:0!important;padding:0!important;margin:0!important;align-items:center!important}
 [data-nf-popt="1"] > :not([data-nf-popt-row]) > *{margin:0!important}
 .nf-bp-modewrap{display:inline-flex;align-items:center;gap:2px;padding:2px;margin-left:auto;border-radius:999px;background:rgba(0,0,0,.32);border:1px solid rgba(255,255,255,.10);flex:none}
-.nf-bp-modewrap button{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;height:22px;padding:0 8px;border-radius:999px;font-family:inherit;font-size:11.5px;font-weight:700;line-height:1;white-space:nowrap;color:rgba(248,236,239,.6);transition:background .15s ease,color .15s ease,border-color .15s ease}
+.nf-bp-modewrap button{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;height:22px;padding:0 6px;border-radius:999px;font-family:inherit;font-size:11.5px;font-weight:700;line-height:1;white-space:nowrap;color:rgba(248,236,239,.6);transition:background .15s ease,color .15s ease,border-color .15s ease}
 .nf-bp-modewrap button:hover{color:rgb(248,236,239);background:rgba(255,255,255,.08)}
 .nf-bp-modewrap button.on{color:rgb(245,243,194);background:rgba(245,243,194,.18);box-shadow:inset 0 0 0 1px rgba(245,243,194,.42)}
 .nf-bp-modewrap[data-nf-bpk="uc"] button.on{color:#ffb0b0;background:rgba(255,115,115,.18);box-shadow:inset 0 0 0 1px rgba(255,115,115,.44)}
@@ -5152,6 +5152,14 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       peRefreshHighlights();
     }
   }
+  // 그림 크게 보기 · 탭 고르기 창도 Esc 로 닫힘 (예전엔 뒤의 캐릭터 · 청크 시트가 대신 닫혔음)
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !UI.open || !isActive() || !root || document.getElementById('nai-folio-dialog')) return;
+    const v = root.querySelector('.viewer:not(.savesheet)');
+    if (!v || (v.classList.contains('tidy') && !v.classList.contains('cfg'))) return; // 정리 창은 스스로 닫힘
+    e.preventDefault(); e.stopImmediatePropagation();
+    v.remove(); renderTab();
+  }, true);
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !LAY.sec || !isActive() || S.compactUI === false) return;
     if (editableRoot(e.composedPath()[0])) return;
@@ -5657,8 +5665,10 @@ button:hover i{opacity:.6}button i:hover{opacity:1!important;background:rgba(255
   async function openSaveSheet(it) {
     if (!it) { toast('아직 이번 접속에서 생성한 그림이 없어요', 'info'); return; }
     // 패널이 닫혀 있다가 이 창 때문에 열린 거면, 저장 · 닫기 때 패널도 같이 닫음
-    const autoOpened = !UI.open;
-    if (autoOpened) togglePanel(true);
+    const tdOpen = root.querySelector('.viewer.tidy:not(.cfg)');
+    const autoOpened = !UI.open || !!(tdOpen && !tdOpen.__wasOpen); // 정리 창 때문에 열려 있던 패널도 끝나면 닫음
+    if (!UI.open && tdOpen) tdOpen.remove();
+    if (!UI.open) togglePanel(true);
     const pnl = root.querySelector('.panel');
     pnl.querySelectorAll('.viewer').forEach((v) => v.remove());
     const v = document.createElement('div');
@@ -6126,7 +6136,8 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
 .savesheet .vf kbd{font:500 10px/1 "IBM Plex Mono",Consolas,monospace;padding:1px 4px;border:1px solid var(--on-line);margin-left:2px}
 .viewer.tidy .vb{display:flex;flex-direction:column;gap:8px;scrollbar-width:thin;scrollbar-color:var(--scroll) transparent}.viewer.tidy .lbl{margin:4px 0 0}
 .tdo{display:block;cursor:pointer}.tdo:hover{border-color:var(--line2)}.tdo .hi-top{margin-bottom:0}.tdo .hi-top b{font-family:var(--serif);font-size:13px}
-.tdo .txt{margin:6px 0 0 41px;cursor:pointer}.tdo s{color:var(--bad);text-decoration-color:var(--bad-line)}.tdo ins{color:var(--acc);text-decoration:none;font-weight:600}.viewer.tidy .arr{color:var(--dim);margin:0 6px}
+.tdo .txt{margin:6px 0 0 41px;cursor:pointer}.tdo s{color:var(--bad);text-decoration-color:var(--bad-line)}.tdo ins{color:var(--acc);text-decoration:none;font-weight:600}.clash{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.clash .btn{font-family:var(--mono)}.clash .btn.cut{color:var(--bad);border-color:var(--bad-line);text-decoration:line-through}
+.viewer.tidy .arr{color:var(--dim);margin:0 6px}
 .viewer.tidy .card .txt{cursor:text;user-select:text}
 .viewer .vf{display:flex;gap:4px;padding:10px 12px;border-top:1.5px solid var(--line2);flex-wrap:wrap}
 .dead{display:flex;align-items:center;gap:8px;padding:8px 10px 8px 14px;background:var(--bad-bg);border-bottom:1px dashed var(--bad);color:var(--bad);font-family:var(--serif);font-size:12.5px}
@@ -6349,10 +6360,11 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
   }
   // 패널에 넣을 칸 고르기: 켜고 끄기 · 순서 바꾸기
   function openTabCfg() {
+    if (root.querySelector('.viewer.savesheet')) { toast('저장하던 창을 먼저 닫아 주세요', 'info', 1800); return; }
     const pnl = root.querySelector('.panel');
     pnl.querySelectorAll('.viewer').forEach((x) => x.remove());
     const v = document.createElement('div');
-    v.className = 'viewer tidy';
+    v.className = 'viewer tidy cfg';
     let on = tabIds(), list = on.concat(ALL_TABS.map((t) => t[0]).filter((id) => !on.includes(id)));
     const draw = () => {
       v.innerHTML = `<div class="vh"><span class="grow nm">패널에 넣을 칸</span><button class="ib" data-v="close" title="닫기">${icon('x')}</button></div>
@@ -6805,7 +6817,8 @@ button:hover{background:rgba(255,255,255,.15)}`;
     let src = get();
     if (!T || src == null) { toast('프롬프트 칸을 한 번 클릭한 뒤 눌러 주세요', 'info'); return; }
     if (!src.trim()) { toast('칸이 비어 있어요', 'info', 1400); return; }
-    const pnl = root.querySelector('.panel'), old = pnl.querySelector('.viewer.tidy');
+    if (root.querySelector('.viewer.savesheet')) { toast('저장하던 창을 먼저 닫아 주세요', 'info', 1800); return; } // 적던 폴더 · 이름이 사라지지 않게
+    const pnl = root.querySelector('.panel'), old = pnl.querySelector('.viewer.tidy:not(.cfg)');
     const wasOpen = old && UI.open ? old.__wasOpen : UI.open; // 정리 때문에 연 패널은 끝나면 다시 닫음
     if (!UI.open) togglePanel(true);
     pnl.querySelectorAll('.viewer').forEach((x) => x.remove());
@@ -6815,6 +6828,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
     v.setAttribute('role', 'dialog');
     v.setAttribute('aria-label', '프롬프트 정리');
     let A = T.analyze(src), on = new Set(A.list.filter((o) => o.on).map((o) => o.id));
+    const drop = new Set(); // 반대되는 태그 중 빼기로 고른 쪽
     const show = (t) => esc(t).replace(/⟦([^⟦⟧]+)⟧/g, '$1');
     const cutHtml = (a, b) => { const keep = b.split(' '); let i = 0; return a.split(' ').map((w) => (keep[i] === w ? (i++, show(w)) : `<s>${show(w)}</s>`)).join(' '); };
     const row = (o) => `<label class="hi tdo"><div class="hi-top">${sw(o.id, on.has(o.id))}<b>${esc(o.title)}</b>${o.why ? tip(o.why) : ''}</div>${o.pairs ? `<div class="txt open">${o.pairs.map(([a, b]) => cutHtml(a, b)).join('<br>')}</div>` : ''}${o.from ? `<div class="txt open">${(o.from.some((t) => t !== o.to) ? o.from.filter((t) => t !== o.to) : o.from.slice(1)).map((t) => `<s>${show(t)}</s>`).join(', ')}${o.to ? `<span class="arr">→</span><ins>${show(o.to)}</ins>` : ''}</div>` : ''}</label>`;
@@ -6826,34 +6840,43 @@ button:hover{background:rgba(255,255,255,.15)}`;
           ${sec('그릴 수 없는 말', '듣고 바로 그릴 수 있는 말이면 두고, 느낌만 있는 말이면 빼는 게 좋아요', feel)}
           ${sec('뜻은 그대로인 정리', '글자가 달라지는 만큼 같은 시드라도 그림이 조금 달라질 수 있어요', sure)}
           ${sec('보고 고르세요', '표현이 바뀌어서 그림도 달라질 수 있어요.' + (noUndo ? '' : ' 바꾼 뒤에도 칸에서 Ctrl+Z 로 되돌릴 수 있어요'), ask)}
-          ${clash.length ? `<div class="lbl">서로 반대되는 태그 ${tip('일부러 같이 쓴 것일 수 있어서 알려만 드려요. 의도한 게 아니면 칸에서 하나를 지워 주세요')}</div><div class="list">${clash.map((n) => `<div class="hi"><div class="txt open">${n.from.map(show).join(' ↔ ')}</div></div>`).join('')}</div>` : ''}
+          ${clash.length ? `<div class="lbl">서로 반대되는 태그 ${tip('둘이 부딪쳐서 어느 쪽이 나올지 알 수 없어요. 뺄 쪽을 누르세요. 일부러 같이 쓴 거면 그대로 두세요')}</div><div class="list">${clash.map((n) => `<div class="hi clash">${n.from.map((t, k) => `<button type="button" class="btn sm${drop.has(n.ids[k]) ? ' cut' : ''}" data-drop="${n.ids[k]}"${n.lock[k] ? ' disabled' : ''} title="누르면 이쪽을 빼요">${show(t)}</button>`).join('<span class="arr">↔</span>')}</div>`).join('')}</div>` : ''}
           ${neg.length ? `<div class="lbl">없다고 쓴 말 ${tip('없다고 적어도 그 낱말 때문에 오히려 그려질 수 있어요. 네거티브 칸에 화살표 뒤의 말을 넣는 쪽이 확실한 편이에요. 알려만 드리고 바꾸지는 않아요')}</div><div class="list">${neg.map((n) => `<div class="hi"><div class="txt open">${show(n.from[0])}<span class="arr">→</span>네거티브에 <b>${show(n.word)}</b></div></div>`).join('')}</div>` : ''}
           ${A.unclosed ? '<div class="cnt">닫는 :: 가 없는 가중치가 있어요. 그 뒤의 태그까지 모두 강조돼요.</div>' : ''}
-          ${A.list.length ? '<div class="lbl">결과 <span class="grow"></span><span class="cnt" data-n></span></div><div class="card"><div class="txt open" data-pv></div></div>' : ''}</div>
-        ${A.list.length ? '<div class="vf"><button class="btn" data-v="all"></button><span class="grow"></span><button class="btn pri" data-v="ok"></button></div>' : ''}`;
+          ${A.list.length || clash.length ? '<div class="lbl">결과 <span class="grow"></span><span class="cnt" data-n></span></div><div class="card"><div class="txt open" data-pv></div></div>' : ''}</div>
+        ${A.list.length || clash.length ? '<div class="vf"><button class="btn" data-v="all"></button><span class="grow"></span><button class="btn pri" data-v="ok"></button></div>' : ''}`;
       setupDrag(pnl, 'pos', null, v.querySelector('.vh')); // 이 화면이 패널 머리를 덮으므로 여기를 잡고 옮김
       update();
     };
-    const out = () => T.apply(src, A.list.filter((o) => on.has(o.id)));
+    const out = () => T.apply(src, A.list.filter((o) => on.has(o.id)).concat(drop.size ? [{ remove: [...drop] }] : []));
     const update = () => {
       const pv = v.querySelector('[data-pv]');
       if (!pv) return;
-      const t = out(), n = on.size;
+      const t = out(), n = on.size + drop.size;
       pv.innerHTML = show(t) || '(비어 있음)';
       v.querySelector('[data-n]').textContent = `${src.length.toLocaleString()}자 → ${t.length.toLocaleString()}자`;
-      v.querySelector('[data-v="all"]').textContent = n === A.list.length ? '모두 끄기' : '모두 켜기';
+      v.querySelector('[data-v="all"]').textContent = on.size === A.list.length ? '모두 끄기' : '모두 켜기';
       const ok = v.querySelector('[data-v="ok"]');
       ok.innerHTML = `${icon('check')} ${n ? n + '개 ' : ''}적용`; ok.disabled = t === src;
     };
     const close = () => { v.remove(); removeEventListener('keydown', onKey, true); if (!wasOpen && UI.open) togglePanel(false); else if (UI.open && UI.tab === 'tidy') setTimeout(renderTidyTab, 0); };
     const onKey = (e) => {
       if (!v.isConnected) { removeEventListener('keydown', onKey, true); return; }
-      if (e.key === 'Escape' && UI.open) { e.preventDefault(); e.stopImmediatePropagation(); close(); }
+      if (e.key === 'Escape' && UI.open && !document.getElementById('nai-folio-dialog')) { e.preventDefault(); e.stopImmediatePropagation(); close(); }
     };
     const pickAll = () => { on = on.size === A.list.length ? new Set() : new Set(A.list.map((o) => o.id)); v.querySelectorAll('.tdo input').forEach((c) => { c.checked = on.has(c.dataset.k); }); update(); };
     v.addEventListener('change', (e) => { const id = e.target.dataset.k; if (!id) return; if (e.target.checked) on.add(id); else on.delete(id); update(); });
     v.addEventListener('click', (e) => {
       if (e.target.closest('.info')) { e.preventDefault(); return; } // 이유를 보려고 누른 것이 스위치를 바꾸지 않게
+      const dp = e.target.closest('[data-drop]');
+      if (dp) {
+        const id = +dp.dataset.drop, pair = [...dp.parentElement.querySelectorAll('[data-drop]')].map((x) => +x.dataset.drop), was = drop.has(id);
+        pair.forEach((x) => drop.delete(x)); // 둘 다 빠지지 않게 한쪽만
+        if (!was) drop.add(id);
+        v.querySelectorAll('[data-drop]').forEach((x) => x.classList.toggle('cut', drop.has(+x.dataset.drop)));
+        update();
+        return;
+      }
       const b = e.target.closest('[data-v]');
       if (!b) return;
       if (b.dataset.v === 'close') { close(); return; }
@@ -6861,13 +6884,13 @@ button:hover{background:rgba(255,255,255,.15)}`;
       const now = get();
       if (now == null) { toast('칸이 닫혀서 바꾸지 못했어요', 'err'); close(); return; }
       if (now !== src) { // 창을 연 사이 내용이 바뀌었으면 덮어쓰지 않고 다시 찾음
-        src = now; A = T.analyze(src); on = new Set(A.list.filter((o) => o.on).map((o) => o.id)); draw();
+        src = now; drop.clear(); A = T.analyze(src); on = new Set(A.list.filter((o) => o.on).map((o) => o.id)); draw();
         toast('그 사이 내용이 바뀌어서 다시 찾았어요', 'info'); return;
       }
-      const t = out(), n = on.size, more = A.list.some((o) => o.kind === 'sentence' && on.has(o.id)) ? T.analyze(t) : null;
+      const t = out(), n = on.size + drop.size, more = A.list.some((o) => o.kind === 'sentence' && on.has(o.id)) ? T.analyze(t) : null;
       if (more && more.list.length) { // 문장을 줄이고 나면 태그 규칙이 새로 찾는 게 있음 → 창을 닫지 않고 이어서
         if (set(t) === false) { toast('칸에 넣지 못했어요', 'err'); close(); return; }
-        src = get(); A = T.analyze(src); on = new Set(A.list.filter((o) => o.on).map((o) => o.id)); draw(); v.querySelector('.vb').scrollTop = 0;
+        src = get(); drop.clear(); A = T.analyze(src); on = new Set(A.list.filter((o) => o.on).map((o) => o.id)); draw(); v.querySelector('.vb').scrollTop = 0;
         toast('문장을 줄였어요 · 겹치는 표현을 이어서 찾았어요', 'ok'); return;
       }
       close();
@@ -7422,12 +7445,13 @@ button:hover{background:rgba(255,255,255,.15)}`;
   /* ---------- 새 기능 알림: 버전이 바뀐 뒤 처음 열면 한 번 토스트 ----------
    * 저장: chrome.storage.local 'seenVersion'. 다음 업데이트 때는 WHATS_NEW 의 버전 · 내용만 바꾸면 됨 */
   const WHATS_NEW = {
-    ver: '1.14.2',
+    ver: '1.14.3',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     // 짧게: 버전마다 눈에 띄는 것만 한두 줄 (자잘한 수정은 '그 밖에 N가지'로 묶음)
     notes: [
+      ['1.14.3', ['프롬프트 정리: 서로 반대되는 태그는 뺄 쪽을 눌러 바로 고쳐요', '정리 · 저장 · 크게 보기 창이 서로 부딪치던 문제 수정']],
       ['1.14.2', ['프롬프트 정리: 느낌만 있고 그릴 수 없는 말과 뜻 없는 꾸밈말을 먼저 찾아 빼 줘요']],
       ['1.14.1', ['프롬프트 정리: 가중치를 낮출 때 센 순서가 뒤바뀌던 문제 수정', '정리 칸: 캐릭터를 켜거나 고치면 목록이 저절로 바뀌어요']],
       ['1.14.0', ['그림 즐겨찾기: 그림 왼쪽 위 별을 눌러 모아 보기', '패널에 넣을 칸 고르기: 탭 줄 끝 + 버튼 (새 칸: 정리 · 자주 쓴 태그)']],
