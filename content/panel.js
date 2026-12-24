@@ -135,11 +135,12 @@
 
   const DEFAULTS = { autoSave: true, saveMode: 'original', pngOnly: true, snipExpand: true, snipTrigger: '%', theme: 'auto', autoIns: false, compactUI: false, tagMode: true, lowercase: true, stripArticles: true, convFormat: 'webp' };
   let S = Object.assign({}, DEFAULTS);
-  let history = [], dict = {}, snippets = {}, folder = { name: '', perm: 'none' }, stats = { day: '', count: 0 };
+  let history = [], dict = {}, snippets = {}, favs = {}, folder = { name: '', perm: 'none' }, stats = { day: '', count: 0 };
 
   async function loadStore() {
     try {
-      const d = await chrome.storage.local.get(['settings', 'history', 'dict', 'snippets', 'folderName', 'folderPerm', 'stats']);
+      const d = await chrome.storage.local.get(['settings', 'history', 'dict', 'snippets', 'folderName', 'folderPerm', 'stats', 'imgFavs']);
+      favs = d.imgFavs || {};
       S = Object.assign({}, DEFAULTS, d.settings || {});
       history = d.history || [];
       dict = d.dict || {};
@@ -152,9 +153,10 @@
   try {
     chrome.storage.onChanged.addListener((ch, area) => {
       if (area !== 'local') return;
-      if (ch.settings) { const wasCompact = S.compactUI !== false; S = Object.assign({}, DEFAULTS, ch.settings.newValue || {}); if (!wasCompact && S.compactUI !== false && typeof compactGuideMaybe === 'function') compactGuideMaybe(); postCfg(); applyTheme(); updateChrome(); hlSchedule(); applyCompact(); }
-      if (ch.history) { history = ch.history.newValue || []; refreshTab('history'); }
+      if (ch.settings) { const wasCompact = S.compactUI !== false; S = Object.assign({}, DEFAULTS, ch.settings.newValue || {}); if (!wasCompact && S.compactUI !== false && typeof compactGuideMaybe === 'function') compactGuideMaybe(); postCfg(); applyTheme(); renderTabs(); updateChrome(); hlSchedule(); applyCompact(); }
+      if (ch.history) { history = ch.history.newValue || []; refreshTab('history'); TGS.data.hist = null; }
       if (ch.dict) { dict = ch.dict.newValue || {}; refreshTab('dict'); }
+      if (ch.imgFavs) { favs = ch.imgFavs.newValue || {}; favPaint(); if (LIB.fav) libDirty = true; } // 즐겨찾기 목록은 다시 열 때 새로 읽음
       if (ch.snippets) { snippets = ch.snippets.newValue || {}; postCfg(); hlSchedule(); if (!SN.editing) refreshTab('snip'); }
       if (ch.folderId) { try { folderChanged(); } catch (e) { /* 아직 준비 전 */ } } // 이름이 같은 폴더로 바꿔도 알아차림
       if (ch.folderName || ch.folderPerm || ch.folderId) {
@@ -708,6 +710,7 @@
       it.status = 'saved';
       it.path = r.path || '';
       it.via = r.via || '';
+      it.key = r.via === 'folder' && r.name && r.size ? `${r.name}|${r.size}` : '';
       if (r.via === 'folder') libDirty = true;
       if (!r.dup) {
         sessionSaved++;
@@ -726,18 +729,18 @@
     }
     decorateBars();
     refreshTab('recent');
-    if (it.kept) send({ type: 'recentUpdate', id: it.id, patch: { status: it.status === 'saved' ? 'saved' : 'idle', path: it.path, via: it.via } });
+    if (it.kept) send({ type: 'recentUpdate', id: it.id, patch: { status: it.status === 'saved' ? 'saved' : 'idle', path: it.path, key: it.key || '', via: it.via } });
   }
 
   /* ---------- 최근 생성 10장 — 새로고침해도 '사진' 칸에 다시 띄움 (폴더 저장과는 별개, 확장 프로그램 안에만 보관) ---------- */
   async function keepRecent(it) {
     try {
       const dataUrl = await blobToDataURL(it.blob);
-      const r = await send({ type: 'recentPut', item: { id: it.id, dataUrl, kind: it.kind, w: it.w, h: it.h, hash: it.hash, meta: it.meta, n: it.n, t: it.t, status: it.status === 'saved' ? 'saved' : 'idle', path: it.path, via: it.via } });
+      const r = await send({ type: 'recentPut', item: { id: it.id, dataUrl, kind: it.kind, w: it.w, h: it.h, hash: it.hash, meta: it.meta, n: it.n, t: it.t, status: it.status === 'saved' ? 'saved' : 'idle', path: it.path, key: it.key || '', via: it.via } });
       if (!r.ok) return;
       it.kept = true;
       // 남기는 사이에 저장이 먼저 끝났으면 그 결과도 반영
-      if (it.status === 'saved') send({ type: 'recentUpdate', id: it.id, patch: { status: 'saved', path: it.path, via: it.via } });
+      if (it.status === 'saved') send({ type: 'recentUpdate', id: it.id, patch: { status: 'saved', path: it.path, key: it.key || '', via: it.via } });
     } catch (e) { /* 못 남겨도 생성 · 저장은 그대로 */ }
   }
   let recentLoaded = false;
@@ -752,7 +755,7 @@
       if (have.has(x.hash || x.id)) continue;
       try {
         const blob = await (await fetch(x.dataUrl)).blob();
-        old.push({ id: x.id, blob, url: URL.createObjectURL(blob), w: x.w, h: x.h, kind: x.kind, hash: x.hash, meta: x.meta, n: x.n, t: x.t, status: x.status === 'saved' ? 'saved' : 'idle', path: x.path || '', via: x.via || '', kept: true, restored: true });
+        old.push({ id: x.id, blob, url: URL.createObjectURL(blob), w: x.w, h: x.h, kind: x.kind, hash: x.hash, meta: x.meta, n: x.n, t: x.t, status: x.status === 'saved' ? 'saved' : 'idle', path: x.path || '', via: x.via || '', key: x.key || '', kept: true, restored: true });
       } catch (e) { /* 깨진 항목은 건너뜀 */ }
     }
     // 이번 접속에서 새로 생긴 그림이 먼저, 그 뒤에 지난 그림
@@ -5822,6 +5825,10 @@ button:hover i{opacity:.6}button i:hover{opacity:1!important;background:rgba(255
         bpAct.pe.innerHTML = peHtml(text);
         bpAct.pe.dispatchEvent(new Event('input', { bubbles: true }));
       } else {
+        // '끝에 추가'인데 커서가 앞에 있으면 쉼표 없이 맨 앞에 붙던 문제 → 늘 맨 끝으로
+        const len = peSrc(bpAct.pe).length;
+        bpAct.pe.focus({ preventScroll: true });
+        peSetOffsets(bpAct.pe, len, len);
         peInsert(bpAct.pe, peHtml(text), true);
       }
       bpFlushOne(bpAct.st);
@@ -5904,6 +5911,10 @@ button:hover i{opacity:.6}button i:hover{opacity:1!important;background:rgba(255
     star: '<path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z"/>',
     trash: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
     x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    up: '<path d="m18 15-6-6-6 6"/>',
+    down: '<path d="m6 9 6 6 6-6"/>',
+    checks: '<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
+    tag: '<path d="M12.59 2.59A2 2 0 0 0 11.17 2H4a2 2 0 0 0-2 2v7.17a2 2 0 0 0 .59 1.42l8.7 8.7a2.43 2.43 0 0 0 3.42 0l6.58-6.58a2.43 2.43 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".6"/>',
     download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
     left: '<path d="m15 18-6-6 6-6"/>',
     right: '<path d="m9 18 6-6-6-6"/>',
@@ -5962,6 +5973,11 @@ svg{stroke-width:1.8}
 .tab.on{color:var(--fg);background:var(--panel);border-color:var(--line2);font-weight:700}
 .tab svg{width:13px;height:13px}
 .tab.on svg{color:var(--acc)}
+.tabs.many .tab:not(.on) span:not(.nb){display:none}.tabs .tabcfg{width:24px;height:24px;margin-bottom:3px;align-self:center}.tabs .tabcfg svg{width:14px;height:14px}
+.tcf{display:flex;align-items:center;gap:9px;padding:8px 8px 8px 12px}.tcf>svg{width:15px;height:15px;flex:none;color:var(--acc)}.tcf b{display:block;font-family:var(--serif);font-size:13px;line-height:1.35}.tcf small{display:block;font-size:11.5px;color:var(--mut);line-height:1.35}.tcf.off>svg,.tcf.off .grow{opacity:.55}.tcf .ib[disabled]{opacity:.25;pointer-events:none}
+.fv{all:unset;position:absolute;z-index:2;left:7px;top:7px;width:22px;height:22px;display:grid;place-items:center;cursor:pointer;color:var(--mut);background:var(--sheet-a);border-radius:50%;opacity:0;transition:opacity .12s}
+.fv svg{width:13px;height:13px}.gi:hover .fv,.fv:focus-visible,.fv.on{opacity:1}.fv.on{color:var(--acc)}.fv:hover{color:var(--acc)}@media (hover:none){.fv{opacity:1}}
+.tagc{display:flex;flex-wrap:wrap;gap:5px}.tagc .btn .n{font-family:var(--mono);font-size:10.5px;color:var(--dim)}
 .tab .nb{font-family:var(--mono);font-size:10px;color:var(--acc)}
 .bd{flex:1;overflow-y:auto;padding:14px 14px 20px 26px;display:flex;flex-direction:column;gap:12px;scrollbar-width:thin;scrollbar-color:var(--scroll) transparent;
   background-image:linear-gradient(90deg,transparent 15px,var(--margin) 15px,var(--margin) 16px,transparent 16px),repeating-linear-gradient(transparent 0 25px,var(--rule) 25px 26px);background-attachment:local}
@@ -6131,7 +6147,10 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
 
   let host = null, root = null, fab = null, panel = null, bd = null, toastsEl = null;
   const UI = { open: false, tab: 'translate', pos: null, fabPos: null };
-  const TABS = [['translate', 'languages', '번역'], ['snip', 'at', '치환'], ['history', 'history', '기록'], ['dict', 'book', '사전'], ['recent', 'image', '사진'], ['settings', 'sliders', '설정']];
+  // 패널에 넣을 수 있는 칸 전부. 어떤 걸 어떤 순서로 넣을지는 설정(panelTabs)에 저장. '설정'은 늘 있음
+  const ALL_TABS = [['translate', 'languages', '번역', '한글로 적으면 태그로'], ['snip', 'at', '치환', '긴 프롬프트를 짧은 이름으로'], ['history', 'history', '기록', '생성 · 번역 기록'], ['dict', 'book', '사전', '나만의 번역 낱말'], ['recent', 'image', '사진', '이번 접속 · 내 폴더 · 즐겨찾기'], ['tidy', 'checks', '정리', '겹치는 태그 · 긴 문장 줄이기'], ['tags', 'tag', '태그', '자주 쓴 태그 보고 바로 넣기'], ['settings', 'sliders', '설정', '늘 있어요']];
+  const DEF_TABS = ['translate', 'snip', 'history', 'dict', 'recent', 'settings'];
+  const tabIds = () => { const l = (Array.isArray(S.panelTabs) ? S.panelTabs : DEF_TABS).filter((id, i, a) => ALL_TABS.some((t) => t[0] === id) && a.indexOf(id) === i); return l.includes('settings') ? l : l.concat('settings'); };
   try { Object.assign(UI, JSON.parse(localStorage.getItem('nai-studio-ui') || '{}'), { open: false }); } catch (e) { /* noop */ }
   const saveUI = () => { try { localStorage.setItem('nai-studio-ui', JSON.stringify({ tab: UI.tab, pos: UI.pos, fabPos: UI.fabPos })); } catch (e) { /* noop */ } };
 
@@ -6176,7 +6195,7 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
           <button class="btn sm" data-act="studio" title="큰 화면 스튜디오 열기 (Alt+Shift+S)">${icon('external')} 스튜디오</button>
           <button class="ib" data-act="close" title="닫기 (Alt+N)">${icon('x')}</button>
         </header>
-        <nav class="tabs">${TABS.map(([id, ic, label]) => `<button class="tab" data-tab="${id}">${icon(ic)}<span>${label}</span></button>`).join('')}</nav>
+        <nav class="tabs"></nav>
         <main class="bd"></main>
       </section>
       <div class="toasts"></div>`;
@@ -6185,6 +6204,7 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
     panel = wrap.querySelector('.panel');
     bd = wrap.querySelector('.bd');
     toastsEl = wrap.querySelector('.toasts');
+    renderTabs();
 
     // NovelAI 단축키(Ctrl+Enter 생성 등)·드롭 업로드가 패널 입력에 반응하지 않도록
     ['keydown', 'keyup', 'keypress'].forEach((t) => host.addEventListener(t, (e) => {
@@ -6219,6 +6239,7 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
     });
     wrap.addEventListener('scroll', () => { tipBox.hidden = true; }, true);
     wrap.querySelector('.tabs').addEventListener('click', (e) => {
+      if (e.target.closest('[data-tabcfg]')) { openTabCfg(); return; }
       const b = e.target.closest('[data-tab]');
       if (!b) return;
       UI.tab = b.dataset.tab;
@@ -6306,12 +6327,64 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
     });
     h.addEventListener('pointercancel', () => { st = null; });
   }
+  function renderTabs() {
+    const nav = root && root.querySelector('.tabs');
+    if (!nav) return;
+    const ids = tabIds(), sig = ids.join();
+    if (!ids.includes(UI.tab)) { UI.tab = ids[0]; if (UI.open && bd) setTimeout(renderTab, 0); }
+    if (nav.dataset.sig !== sig) {
+      nav.dataset.sig = sig;
+      nav.innerHTML = ids.map((id) => { const [, ic, label] = ALL_TABS.find((t) => t[0] === id); return `<button class="tab" data-tab="${id}" title="${label}">${icon(ic)}<span>${label}</span></button>`; }).join('')
+        + `<span class="grow"></span><button class="ib tabcfg" data-tabcfg title="패널에 넣을 칸 고르기">${icon('plus')}</button>`;
+    }
+    nav.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === UI.tab));
+    fitTabs();
+  }
+  // 칸이 많아 한 줄에 안 들어가면 지금 칸만 이름을 보이고 나머지는 그림만
+  function fitTabs() {
+    const nav = root && root.querySelector('.tabs');
+    if (!nav || !UI.open) return;
+    nav.classList.remove('many');
+    if (nav.scrollWidth > nav.clientWidth + 1) nav.classList.add('many');
+  }
+  // 패널에 넣을 칸 고르기: 켜고 끄기 · 순서 바꾸기
+  function openTabCfg() {
+    const pnl = root.querySelector('.panel');
+    pnl.querySelectorAll('.viewer').forEach((x) => x.remove());
+    const v = document.createElement('div');
+    v.className = 'viewer tidy';
+    let on = tabIds(), list = on.concat(ALL_TABS.map((t) => t[0]).filter((id) => !on.includes(id)));
+    const draw = () => {
+      v.innerHTML = `<div class="vh"><span class="grow nm">패널에 넣을 칸</span><button class="ib" data-v="close" title="닫기">${icon('x')}</button></div>
+        <div class="vb"><div class="list">${list.map((id, i) => { const [, ic, label, desc] = ALL_TABS.find((t) => t[0] === id), use = on.includes(id), n = on.length;
+        return `<div class="hi tcf${use ? '' : ' off'}" data-id="${id}">${sw(id, use).replace('<input', id === 'settings' ? '<input disabled' : '<input')}${icon(ic)}<span class="grow"><b>${label}</b><small>${desc}</small></span>
+          ${use ? `<button class="ib" data-mv="-1" title="앞으로"${i ? '' : ' disabled'}>${icon('up')}</button><button class="ib" data-mv="1" title="뒤로"${i < n - 1 ? '' : ' disabled'}>${icon('down')}</button>` : ''}</div>`; }).join('')}</div></div>
+        <div class="vf"><button class="btn" data-v="reset">처음 상태로</button><span class="grow"></span><button class="btn pri" data-v="close">${icon('check')} 다 됐어요</button></div>`;
+      setupDrag(pnl, 'pos', null, v.querySelector('.vh'));
+    };
+    const keep = () => { on = list.filter((id) => on.includes(id)); list = on.concat(list.filter((id) => !on.includes(id))); setS({ panelTabs: on }); renderTabs(); const y = v.querySelector('.vb').scrollTop; draw(); v.querySelector('.vb').scrollTop = y; };
+    v.addEventListener('change', (e) => {
+      const id = e.target.dataset.k;
+      if (!id || id === 'settings') return;
+      if (e.target.checked) { const at = on.indexOf('settings'); on.splice(at < 0 ? on.length : at, 0, id); list = on.concat(list.filter((x) => !on.includes(x))); } else on = on.filter((x) => x !== id);
+      keep();
+    });
+    v.addEventListener('click', (e) => {
+      const mv = e.target.closest('[data-mv]'), b = e.target.closest('[data-v]');
+      if (mv) { const i = on.indexOf(mv.closest('[data-id]').dataset.id), j = i + +mv.dataset.mv; if (i >= 0 && on[j]) { [on[i], on[j]] = [on[j], on[i]]; list = on.concat(list.filter((x) => !on.includes(x))); keep(); } return; }
+      if (!b) return;
+      if (b.dataset.v === 'close') { v.remove(); renderTab(); } else if (b.dataset.v === 'reset') { on = DEF_TABS.slice(); list = on.concat(ALL_TABS.map((t) => t[0]).filter((id) => !on.includes(id))); keep(); }
+    });
+    pnl.appendChild(v);
+    draw();
+  }
   function togglePanel(force) {
     UI.open = force === undefined ? !UI.open : force;
     panel.hidden = !UI.open;
     fab.classList.toggle('open', UI.open);
     if (UI.open) {
       if (UI.pos) applyPos(panel, UI.pos);
+      fitTabs();
       renderTab();
       if (!isAlive()) showDead(); // 열자마자 끊긴 걸 알려 줌
     }
@@ -6332,6 +6405,7 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
       if (R.items.length) { if (!b) { b = document.createElement('span'); b.className = 'nb'; nb.appendChild(b); } b.textContent = R.items.length; }
       else if (b) b.remove();
     }
+    fitTabs();
   }
   let libDirty = false, libTimer = 0;
   function refreshTab(name) {
@@ -6354,8 +6428,9 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
   }
   function renderTab() {
     root.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === UI.tab));
+    fitTabs();
     bd.onclick = bd.oninput = bd.onchange = bd.onkeydown = null;
-    ({ translate: renderTranslate, snip: renderSnip, history: renderHistory, dict: renderDict, recent: renderRecent, settings: renderSettings }[UI.tab] || renderTranslate)();
+    ({ translate: renderTranslate, snip: renderSnip, history: renderHistory, dict: renderDict, recent: renderRecent, tidy: renderTidyTab, tags: renderTagsTab, settings: renderSettings }[UI.tab] || renderTranslate)();
   }
   const tip = (t) => `<span class="info" tabindex="0" data-tip="${esc(t)}">${icon('info')}</span>`;
   const sw = (k, on) => `<label class="sw"><input type="checkbox" data-k="${k}" ${on ? 'checked' : ''}><span></span></label>`;
@@ -6725,7 +6800,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
   /* ---------------- 프롬프트 정리 ----------------
    * 규칙은 content/tidy.js. 여기는 고르는 창만. 고른 것만 바꾸고, 바뀐 뒤엔 Ctrl+Z 로 되돌릴 수 있음 */
   // 패널 안의 '크게 보기'(.viewer) 와 같은 틀 · 같은 카드 · 스위치 · 버튼을 씀
-  function tidyShow(title, get, set) {
+  function tidyShow(title, get, set, noUndo) { // noUndo: 편집칸이 아니라 Ctrl+Z 가 안 되는 곳
     const T = globalThis.__nfTidy;
     let src = get();
     if (!T || src == null) { toast('프롬프트 칸을 한 번 클릭한 뒤 눌러 주세요', 'info'); return; }
@@ -6748,7 +6823,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
       v.innerHTML = `<div class="vh"><span class="grow nm">프롬프트 정리 · ${esc(title)}</span><button class="ib" data-v="close" title="닫기">${icon('x')}</button></div>
         <div class="vb">${A.list.length || A.notes.length ? '' : `<div class="empty">${icon('check')}정리할 게 없어요<br>조합해서 쓴 표현은 그대로 두는 게 좋아요</div>`}
           ${sec('뜻은 그대로인 정리', '글자가 달라지는 만큼 같은 시드라도 그림이 조금 달라질 수 있어요', sure)}
-          ${sec('보고 고르세요', '표현이 바뀌어서 그림도 달라질 수 있어요. 바꾼 뒤에도 칸에서 Ctrl+Z 로 되돌릴 수 있어요', ask)}
+          ${sec('보고 고르세요', '표현이 바뀌어서 그림도 달라질 수 있어요.' + (noUndo ? '' : ' 바꾼 뒤에도 칸에서 Ctrl+Z 로 되돌릴 수 있어요'), ask)}
           ${A.notes.length ? `<div class="lbl">서로 반대되는 태그 ${tip('일부러 같이 쓴 것일 수 있어서 알려만 드려요. 의도한 게 아니면 칸에서 하나를 지워 주세요')}</div><div class="list">${A.notes.map((n) => `<div class="hi"><div class="txt open">${n.from.map(show).join(' ↔ ')}</div></div>`).join('')}</div>` : ''}
           ${A.unclosed ? '<div class="cnt">닫는 :: 가 없는 가중치가 있어요. 그 뒤의 태그까지 모두 강조돼요.</div>' : ''}
           ${A.list.length ? '<div class="lbl">결과 <span class="grow"></span><span class="cnt" data-n></span></div><div class="card"><div class="txt open" data-pv></div></div>' : ''}</div>
@@ -6767,7 +6842,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
       const ok = v.querySelector('[data-v="ok"]');
       ok.innerHTML = `${icon('check')} ${n ? n + '개 ' : ''}적용`; ok.disabled = t === src;
     };
-    const close = () => { v.remove(); removeEventListener('keydown', onKey, true); if (!wasOpen && UI.open) togglePanel(false); };
+    const close = () => { v.remove(); removeEventListener('keydown', onKey, true); if (!wasOpen && UI.open) togglePanel(false); else if (UI.open && UI.tab === 'tidy') setTimeout(renderTidyTab, 0); };
     const onKey = (e) => {
       if (!v.isConnected) { removeEventListener('keydown', onKey, true); return; }
       if (e.key === 'Escape' && UI.open) { e.preventDefault(); e.stopImmediatePropagation(); close(); }
@@ -6793,7 +6868,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
         toast('문장을 줄였어요 · 겹치는 표현을 이어서 찾았어요', 'ok'); return;
       }
       close();
-      if (set(t) === false) toast('칸에 넣지 못했어요', 'err'); else toast(`${n}가지를 정리했어요 · Ctrl+Z 로 되돌리기`, 'ok');
+      if (set(t) === false) toast('칸에 넣지 못했어요', 'err'); else toast(`${n}가지를 정리했어요${noUndo ? '' : ' · Ctrl+Z 로 되돌리기'}`, 'ok');
     });
     addEventListener('keydown', onKey, true);
     pnl.appendChild(v);
@@ -6822,6 +6897,94 @@ button:hover{background:rgba(255,255,255,.15)}`;
       el.focus(); el.select();
       return execInsert(el, t);
     });
+  }
+
+  /* ---------- 정리 탭: 어느 칸을 정리할지 고르기 + 붙여넣은 글 정리 ---------- */
+  const TDY = { text: '' };
+  function tidyTargets() {
+    const out = [];
+    for (const k of ['bp', 'uc']) {
+      const st = BPS[k], base = k === 'uc' ? '네거티브' : '프롬프트';
+      if (bpIsTwo(k) && st.host && st.host.isConnected && st.inited) [0, 1].forEach((i) => out.push({ name: st.cfg.titles[i], src: i ? st.p2 : st.p1, open: () => tidyPe(() => st.pe[i], st.cfg.titles[i]) }));
+      else { const pm = bpPmOf(k); if (pm) out.push({ name: base, src: pmToSrc(pm), open: () => tidyField(pm, base) }); }
+    }
+    if (CM.host && CM.host.isConnected) {
+      const L = cmLib();
+      L.active.map((id) => L.chars.find((c) => c.id === id)).filter(Boolean).forEach((c) => [['src', ''], ['ucSrc', ' 네거티브']].forEach(([f, t]) => {
+        if (!String(c[f] || '').trim()) return;
+        const name = (c.name || '캐릭터') + t;
+        out.push({ name, src: c[f], open: () => tidyShow(name, () => (cmLib().chars.includes(c) ? c[f] || '' : null), (v) => { c[f] = v; delete c.html; delete c.ucHtml; c.t = Date.now(); clSave(); cmRender(); if (cmLib().active.includes(c.id)) cmSync(); return true; }, true) });
+      }));
+    } else document.querySelectorAll('.character-prompt-input .ProseMirror').forEach((pm, i) => { if (pm.getClientRects().length && pm.textContent.trim()) out.push({ name: `캐릭터 칸 ${i + 1}`, src: pmToSrc(pm), open: () => tidyField(pm, `캐릭터 칸 ${i + 1}`) }); });
+    return out.filter((x) => String(x.src || '').trim());
+  }
+  function renderTidyTab() {
+    const T = globalThis.__nfTidy, list = tidyTargets();
+    bd.innerHTML = `
+      <div class="lbl" style="margin:0">지금 칸 ${tip('누르면 제안을 보여 줘요. 고른 것만 바뀌어요')}<span class="grow"></span><button class="ib" data-act="re" title="다시 세기">${icon('replace')}</button></div>
+      <div class="list">${list.length ? list.map((x, i) => { const A = T.analyze(x.src), n = A.list.length + A.notes.length; return `<button class="btn wide" data-t="${i}" style="justify-content:flex-start"><span>${esc(x.name)}</span><span class="cnt">${x.src.length.toLocaleString()}자</span><span class="grow"></span><span class="cnt">${n ? `제안 ${n}개` : '깨끗해요'}</span></button>`; }).join('') : `<div class="empty">${icon('checks')}정리할 글이 있는 칸이 없어요</div>`}</div>
+      <div class="card">
+        <div class="lbl">붙여넣은 글 ${tip('GPT 가 써 준 문장이나 다른 사람 프롬프트를 칸에 넣기 전에 줄여 볼 수 있어요')}</div>
+        <textarea class="ta" data-r="paste" placeholder="여기에 붙여넣고 정리를 눌러요">${esc(TDY.text)}</textarea>
+        <div class="row"><button class="btn pri" data-act="go">${icon('checks')} 정리</button><button class="btn" data-act="ins">${icon('plus')} 칸에 넣기</button><button class="btn" data-act="copy">${icon('copy')} 복사</button></div>
+      </div>`;
+    const ta = bd.querySelector('[data-r="paste"]');
+    bd.oninput = (e) => { if (e.target === ta) TDY.text = ta.value; };
+    bd.onclick = (e) => {
+      const t = e.target.closest('[data-t]'), b = e.target.closest('[data-act]');
+      if (t) { const x = tidyTargets().find((y) => y.name === list[+t.dataset.t].name); if (x) x.open(); else renderTidyTab(); return; }
+      if (!b) return;
+      if (b.dataset.act === 're') { renderTidyTab(); return; }
+      if (!TDY.text.trim()) { toast('글을 먼저 붙여넣어 주세요', 'info', 1400); return; }
+      if (b.dataset.act === 'go') tidyShow('붙여넣은 글', () => TDY.text, (v) => { TDY.text = v; return true; }, true);
+      else if (b.dataset.act === 'ins') insertIntoPage(TDY.text.trim(), 'append');
+      else if (b.dataset.act === 'copy') copyText(TDY.text);
+    };
+  }
+
+  /* ---------- 태그 탭: 자주 쓴 태그 ---------- */
+  const TGS = { scope: 'hist', kind: 'tag', q: '', limit: 80, data: {}, busy: false };
+  function renderTagsTab() {
+    const seg = (k, cur, l) => `<div class="seg">${l.map(([id, t]) => `<button data-${k}="${id}" class="${cur === id ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+    bd.innerHTML = `
+      <div class="row">${seg('sc', TGS.scope, [['hist', '기록'], ['folder', '내 폴더'], ['fav', '즐겨찾기 그림']])}<span class="grow"></span><button class="ib" data-act="re" title="다시 세기">${icon('replace')}</button></div>
+      <div class="search">${icon('search')}<input class="in" data-r="q" placeholder="태그 찾기" value="${esc(TGS.q)}"></div>
+      <div class="row">${seg('kd', TGS.kind, [['tag', '태그'], ['artist', '작가'], ['neg', '네거티브']])}<span class="grow"></span><span class="cnt" data-r="tn"></span></div>
+      <div data-r="tl"></div>`;
+    renderTagList();
+    if (!TGS.data[TGS.scope]) loadTags();
+    bd.oninput = (e) => { if (e.target.dataset.r === 'q') { TGS.q = e.target.value; TGS.limit = 80; renderTagList(); } };
+    bd.onclick = (e) => {
+      const sc = e.target.closest('[data-sc]'), kd = e.target.closest('[data-kd]'), t = e.target.closest('[data-tg]'), b = e.target.closest('[data-act]');
+      if (sc) { TGS.scope = sc.dataset.sc; TGS.limit = 80; renderTagsTab(); } else if (kd) { TGS.kind = kd.dataset.kd; TGS.limit = 80; renderTagsTab(); } else if (t) insertIntoPage(t.dataset.tg, 'append');
+      else if (b && b.dataset.act === 're') { TGS.data[TGS.scope] = null; renderTagsTab(); } else if (b && b.dataset.act === 'more') { TGS.limit += 120; renderTagList(); } else if (b && b.dataset.act === 'studio') openStudio();
+    };
+  }
+  async function loadTags() {
+    const sc = TGS.scope;
+    if (sc === 'hist') {
+      const gen = history.filter((h) => h.type === 'gen');
+      TGS.data.hist = { tags: globalThis.__nfTidy.countTags(gen), read: gen.reduce((a, h) => a + (h.count || 1), 0), at: gen.length ? gen[0].t + '|' + gen.length + '|' + gen[0].count : '' };
+    } else {
+      if (TGS.busy) return;
+      TGS.busy = true;
+      renderTagList();
+      const r = await send({ type: 'lib', op: 'tags', fav: sc === 'fav' });
+      TGS.busy = false;
+      TGS.data[sc] = r.ok ? r : { err: r.reason || r.error || '오류' };
+    }
+    if (UI.tab === 'tags') { renderTagList(); if (!TGS.data[TGS.scope]) loadTags(); }
+  }
+  function renderTagList() {
+    const box = bd.querySelector('[data-r="tl"]'), tn = bd.querySelector('[data-r="tn"]');
+    if (!box) return;
+    const d = TGS.data[TGS.scope];
+    if (!d) { tn.textContent = ''; box.innerHTML = `<div class="empty">${TGS.busy ? '세는 중…' : ''}</div>`; return; }
+    if (d.err) { tn.textContent = ''; box.innerHTML = `<div class="empty">${icon('folder')}${d.err === 'nofolder' ? '아직 폴더를 연결하지 않았어요' : d.err === 'perm' ? '폴더 권한이 꺼져 있어요 · 스튜디오에서 다시 허용해 주세요' : d.err === 'rootgone' ? '연결한 폴더를 찾을 수 없어요' : '태그를 세지 못했어요'}<br><button class="btn sm" data-act="studio" style="margin-top:10px">스튜디오 열기</button></div>`; return; }
+    const q = TGS.q.trim().toLowerCase(), all = d.tags[TGS.kind] || [], l = q ? all.filter(([k]) => k.includes(q)) : all;
+    tn.innerHTML = `그림 ${d.read.toLocaleString()}장${d.total > d.read ? ` ${tip(`전체 ${d.total.toLocaleString()}장 중 생성 정보를 읽은 것만 세요. 스튜디오에서 라이브러리를 한 번 열어 두면 나머지도 읽혀요`)}` : ''}`;
+    box.innerHTML = l.length ? `<div class="tagc">${l.slice(0, TGS.limit).map(([k, n]) => `<button class="btn sm" data-tg="${esc(k)}" title="누르면 칸 끝에 넣어요">${esc(k)} <span class="n">${n}</span></button>`).join('')}</div>${l.length > TGS.limit ? `<button class="btn wide" data-act="more" style="margin-top:10px">더 보기 (${l.length - TGS.limit})</button>` : ''}`
+      : `<div class="empty">${icon('tag')}${q ? '찾는 태그가 없어요' : TGS.scope === 'fav' ? '즐겨찾기한 그림이 없거나 생성 정보가 없어요' : TGS.kind === 'artist' ? 'artist: 로 쓴 작가가 없어요' : '아직 센 태그가 없어요'}</div>`;
   }
 
   /* ---------------- 사전 ---------------- */
@@ -6900,11 +7063,28 @@ button:hover{background:rgba(255,255,255,.15)}`;
   let libScope = 'day';
   try { libScope = localStorage.getItem('nai-studio-libscope') || 'day'; } catch (e) { /* 없음 */ }
   const LIB = { scope: libScope, day: '', days: [], mode: 'session', dir: '', q: '', items: [], total: 0, dirs: [], loading: false, err: '', folder: '', qTimer: 0 };
-  const modeSeg = () => `<div class="seg"><button data-m="session" class="${LIB.mode === 'session' ? 'on' : ''}">이번 접속</button><button data-m="folder" class="${LIB.mode === 'folder' ? 'on' : ''}">내 폴더</button></div>`;
+  const modeSeg = () => `<div class="seg"><button data-m="session" class="${LIB.mode === 'session' ? 'on' : ''}">이번 접속</button><button data-m="folder" class="${LIB.mode === 'folder' && !LIB.fav ? 'on' : ''}">내 폴더</button><button data-m="fav" class="${LIB.mode === 'folder' && LIB.fav ? 'on' : ''}">즐겨찾기</button></div>`;
+  // 그림 별표
+  const favBtn = (key, extra) => (key ? `<button class="${extra || 'fv'}${favs[key] ? ' on' : ''}" data-fav="${esc(key)}" title="${favs[key] ? '즐겨찾기 빼기' : '즐겨찾기'}">${icon('star', !!favs[key])}</button>` : '');
+  function favPaint() {
+    if (!root) return;
+    root.querySelectorAll('[data-fav]').forEach((b) => { const on = !!favs[b.dataset.fav]; b.classList.toggle('on', on); b.title = on ? '즐겨찾기 빼기' : '즐겨찾기'; b.innerHTML = icon('star', on); });
+    if (TGS.scope === 'fav') TGS.data.fav = null;
+  }
+  async function favToggle(key) {
+    const on = !favs[key];
+    if (on) favs[key] = Date.now(); else delete favs[key];
+    favPaint();
+    const r = await send({ type: 'imgFav', keys: [key], on });
+    if (!r.ok) { if (on) delete favs[key]; else favs[key] = Date.now(); favPaint(); toast('즐겨찾기를 저장하지 못했어요', 'err'); return; }
+    toast(on ? '즐겨찾기에 넣었어요' : '즐겨찾기에서 뺐어요', 'ok', 1200);
+  }
   function onModeClick(e) {
     const m = e.target.closest('[data-m]');
     if (!m) return false;
-    LIB.mode = m.dataset.m;
+    const fav = m.dataset.m === 'fav';
+    LIB.mode = fav ? 'folder' : m.dataset.m;
+    if (LIB.mode === 'folder' && (fav !== !!LIB.fav || fav)) { LIB.gen = (LIB.gen || 0) + 1; Object.assign(LIB, { fav, dir: '', day: '', days: [], items: [], dirs: [], total: 0, err: '' }); }
     renderRecent();
     return true;
   }
@@ -6928,6 +7108,8 @@ button:hover{background:rgba(255,255,255,.15)}`;
     };
     bd.onclick = async (e) => {
       if (onModeClick(e)) return;
+      const fv = e.target.closest('[data-fav]');
+      if (fv) { favToggle(fv.dataset.fav); return; }
       const d = e.target.closest('[data-dir]');
       if (d) { LIB.dir = d.dataset.dir; LIB.day = ''; LIB.items = []; LIB.err = ''; renderFolder(); return; }
       const dn = e.target.closest('[data-day]');
@@ -6968,8 +7150,8 @@ button:hover{background:rgba(255,255,255,.15)}`;
           <b>${esc(d.path.split('/').pop())}</b><small>${d.count}장</small></button>`).join('')}</div>` : ''}
       <div class="row" style="margin:4px 0 8px;gap:6px">${dayNav()}<span class="cnt">${LIB.total}장</span></div>
       ${LIB.items.length ? `<div class="grid">${LIB.items.map((it) => `<div class="gi" data-p="${esc(it.path)}" title="${esc(it.name)}">
-          ${it.thumb ? `<img src="${it.thumb}" alt="">` : '<div style="width:100%;height:100%"></div>'}<span class="dim">${fmtTime(it.mtime).replace('오늘 ', '')}</span></div>`).join('')}</div>`
-        : `<div class="empty">${icon('image')}${LIB.q ? '검색 결과가 없어요' : '이 폴더엔 사진이 없어요'}</div>`}
+          ${favBtn(it.key)}${it.thumb ? `<img src="${it.thumb}" alt="">` : '<div style="width:100%;height:100%"></div>'}<span class="dim">${fmtTime(it.mtime).replace('오늘 ', '')}</span></div>`).join('')}</div>`
+        : `<div class="empty">${icon('image')}${LIB.q ? '검색 결과가 없어요' : LIB.fav ? '아직 즐겨찾기한 그림이 없어요.<br>그림 왼쪽 위 별을 누르면 여기에 모여요.' : '이 폴더엔 사진이 없어요'}</div>`}
       ${LIB.items.length < LIB.total ? `<button class="btn wide" data-act="libMore" style="margin-top:10px" ${LIB.loading ? 'disabled' : ''}>${LIB.loading ? '불러오는 중…' : `더 보기 (${LIB.total - LIB.items.length})`}</button>` : ''}`;
   }
   // 스튜디오에서 다른 폴더를 연결함 → 예전 폴더에서 보던 자리 · 목록 · '지난번 폴더' 를 비움
@@ -6988,7 +7170,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
     if (reset && !keep) LIB.items = [];
     if (!keep) renderLibBody();
     const onLatest = keep && LIB.day && LIB.day === (LIB.days || [])[0];
-    const r = await send({ type: 'lib', op: 'list', dir: LIB.dir, q: LIB.q.trim(), offset: reset ? 0 : LIB.items.length, limit: reset ? want : 24, fresh: !!fresh, day: onLatest ? '' : LIB.day, scope: LIB.scope });
+    const r = await send({ type: 'lib', op: 'list', dir: LIB.dir, q: LIB.q.trim(), offset: reset ? 0 : LIB.items.length, limit: reset ? want : 24, fresh: !!fresh, day: onLatest ? '' : LIB.day, scope: LIB.scope, fav: !!LIB.fav });
     LIB.loading = false;
     if (gen !== LIB.gen) return loadLib(true, true); // 읽는 사이 폴더가 바뀜
     if (!r.ok) LIB.err = r.reason || r.error || '오류';
@@ -7014,6 +7196,8 @@ button:hover{background:rgba(255,255,255,.15)}`;
     pnl.appendChild(v);
     setupDrag(pnl, 'pos', null, v.querySelector('.vh'));
     v.addEventListener('click', (e) => {
+      const fv = e.target.closest('[data-fav]');
+      if (fv) { favToggle(fv.dataset.fav); return; }
       const b = e.target.closest('[data-v]');
       if (!b) return;
       const a = b.dataset.v, m = v.__meta || {};
@@ -7028,6 +7212,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
     if (!r.ok) { v.querySelector('.vb').innerHTML = `<div class="empty">${icon('alert')}사진을 열지 못했어요</div>`; return; }
     const m = r.meta;
     v.__meta = m || {};
+    v.querySelector('.vh .nm').insertAdjacentHTML('afterend', favBtn(r.key, 'ib'));
     const sec = (key, label, text, cls) => `<div class="sect ${cls}"><div class="sh"><span>${label}</span><button class="ib" data-v="copy" data-sec="${key}" title="${label} 복사">${icon('copy')}</button></div><div class="txt open${cls === 'base' ? '' : ' sm'}">${esc(text)}</div></div>`;
     v.querySelector('.vb').innerHTML = `<img class="vimg" src="${r.data}" alt="">
       <div class="cnt" style="margin:8px 0 2px">${esc(r.path)} · ${fmtTime(r.mtime)}</div>
@@ -7064,7 +7249,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
       <div class="row"><span class="cnt">${R.items.some((x) => x.restored) ? `최근 ${R.items.length}장 · 이번 접속에서 ${R.items.filter((x) => !x.restored).length}장` : `이번 접속에서 ${R.items.length}장`} · 저장 ${sessionSaved}장</span><span class="grow"></span>
         <button class="btn sm" data-act="scan" title="화면에 떠 있는 생성 이미지를 가져와요">${icon('scan')} 화면에서 가져오기</button></div>
       ${R.items.length ? `<div class="grid">${R.items.map((it) => `<div class="gi" data-id="${it.id}" title="${esc(it.meta ? it.meta.prompt : '')}${it.status !== 'saved' ? '\n클릭해서 저장' : ''}">
-          <img src="${it.url}" alt=""><span class="st ${it.status}">${{ saved: it.via === 'folder' ? '저장됨' : '다운로드됨', saving: '저장 중', fail: '실패', idle: '저장 안 됨' }[it.status]}</span>
+          ${favBtn(it.key)}<img src="${it.url}" alt=""><span class="st ${it.status}">${{ saved: it.via === 'folder' ? '저장됨' : '다운로드됨', saving: '저장 중', fail: '실패', idle: '저장 안 됨' }[it.status]}</span>
           <span class="dim">${it.restored ? '지난 · ' : ''}${fmtTime(it.t).replace('오늘 ', '')} · ${it.w}×${it.h}</span></div>`).join('')}</div>
         <button class="btn pri wide" data-act="studio">${icon('external')} 스튜디오에서 전체 보기</button>`
       : `<div class="empty">${icon('image')}아직 이번 접속에서 생성한 이미지가 없어요.<br>생성하면 여기에 바로 떠요.</div>`}`;
@@ -7085,6 +7270,8 @@ button:hover{background:rgba(255,255,255,.15)}`;
     bd.oninput = null;
     bd.onclick = (e) => {
       if (onModeClick(e)) return;
+      const fv = e.target.closest('[data-fav]');
+      if (fv) { favToggle(fv.dataset.fav); return; }
       const b = e.target.closest('[data-act]');
       if (b) {
         if (b.dataset.act === 'studio') openStudio();
@@ -7114,6 +7301,8 @@ button:hover{background:rgba(255,255,255,.15)}`;
           <div class="seg">${[['auto', '자동'], ['light', '밝게'], ['dark', '밤']].map(([k, l]) => `<button data-th="${k}" class="${S.theme === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
         <div class="opt"><div class="t"><div class="a">NovelAI 왼쪽 줄 스크롤 줄이기 ${tip(`큰 칸을 줄이고, Reference Images · Image Settings 는 머리를 눌러 접고 펴요. 왼쪽 줄 오른쪽 가장자리를 끌면 폭이 바뀌어요 (두 번 누르면 원래 폭)`)}</div></div>${sw('compactUI', S.compactUI !== false)}</div>
       </div>
+      <div class="sec">패널</div>
+      <div class="card"><div class="opt"><div class="t"><div class="a">패널에 넣을 칸</div><div class="b">${tabIds().map((id) => ALL_TABS.find((t) => t[0] === id)[2]).join(' · ')}</div></div><button class="btn sm" data-act="tabcfg">고르기</button></div></div>
       <div class="sec">치환</div>
       <div class="card">
         <div class="opt"><div class="t"><div class="a">생성할 때 ${esc(TG())}이름 펼치기 ${tip(`끄면 자동완성만 쓰고, 보낼 땐 그대로 보내요`)}</div></div>${sw('snipExpand', S.snipExpand)}</div>
@@ -7142,6 +7331,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
       if (sm) { setS({ saveMode: sm.dataset.sm }); renderSettings(); return; }
       const b = e.target.closest('[data-act]');
       if (b && b.dataset.act === 'studio') openStudio();
+      if (b && b.dataset.act === 'tabcfg') openTabCfg();
     };
   }
 
@@ -7210,12 +7400,13 @@ button:hover{background:rgba(255,255,255,.15)}`;
   /* ---------- 새 기능 알림: 버전이 바뀐 뒤 처음 열면 한 번 토스트 ----------
    * 저장: chrome.storage.local 'seenVersion'. 다음 업데이트 때는 WHATS_NEW 의 버전 · 내용만 바꾸면 됨 */
   const WHATS_NEW = {
-    ver: '1.13.1',
+    ver: '1.14.0',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     // 짧게: 버전마다 눈에 띄는 것만 한두 줄 (자잘한 수정은 '그 밖에 N가지'로 묶음)
     notes: [
+      ['1.14.0', ['그림 즐겨찾기: 그림 왼쪽 위 별을 눌러 모아 보기', '패널에 넣을 칸 고르기: 탭 줄 끝 + 버튼 (새 칸: 정리 · 자주 쓴 태그)']],
       ['1.13.1', ['프롬프트 정리: GPT 가 써 준 긴 문장도 그릴 것만 남겨 짧게 줄여요']],
       ['1.13.0', ['프롬프트 정리: 겹치는 태그 · 긴 표현 · 센 가중치를 찾아서 이유와 함께 보여 주고, 고른 것만 바꿔요 (프롬프트 칸의 정리 버튼)', '치환어의 칸 내용 가져오기에서 줄바꿈이 두 번 들어가던 문제 수정']],
       ['1.12.1', ['NovelAI 칸에서 복사해 붙여넣으면 줄바꿈이 두 번 들어가던 문제 수정']],

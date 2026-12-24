@@ -558,5 +558,25 @@
   const fixCommas = (s) => outside(s, (t) => t.replace(/[ \t]+/g, ' ').replace(/ +(?=\n|$)/g, '').replace(/ +,/g, ',').replace(/,(?: ?,)+/g, ',').replace(/,(?=[^\s,])/g, ', ').replace(/(^|\n)[ ,]+(?=\S)/g, '$1'));
   const noBlank = (s) => outside(s, (t) => t.replace(/\n(?:[ \t]*\n)+/g, '\n'));
 
-  globalThis.__nfTidy = { parse, analyze, apply };
+  // 프롬프트 하나에 든 태그들 (가중치 · 중괄호를 뺀 알맹이, 한 번씩만). 문장 · 청크 · 너무 긴 표현은 뺌
+  function tagsOf(text) {
+    const P = parse(text), out = new Set();
+    for (const it of P.items) {
+      if (P.sents.some(([a, b]) => it.from < b && it.to > a)) continue;
+      const k = norm(it.text.replace(/^[{\[]+|[}\]]+$/g, '')).replace(/^artist ?: ?/, 'artist:');
+      if (k && k.length <= 60 && k.split(' ').length <= 7 && !/["⟦⟧%|<>]|::/.test(k) && /[a-z\u3131-\ud7a3\u3040-\u30ff]/.test(k)) out.add(k);
+    }
+    return out;
+  }
+  // 여러 그림에서 많이 쓴 순서로. metas: [{ prompt, chars, neg, charNegs, count }]
+  function countTags(metas) {
+    const pos = new Map(), neg = new Map();
+    const add = (map, texts, n) => { const once = new Set(); for (const t of texts) if (t) for (const k of tagsOf(t)) once.add(k); for (const k of once) map.set(k, (map.get(k) || 0) + n); };
+    for (const m of metas) { add(pos, [m.prompt, ...(m.chars || [])], m.count || 1); add(neg, [m.neg, ...(m.charNegs || [])], m.count || 1); }
+    const top = (m) => [...m].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+    const all = top(pos), art = (x) => /^artist:/.test(x[0]);
+    return { tag: all.filter((x) => !art(x)).slice(0, 600), artist: all.filter(art).slice(0, 300), neg: top(neg).slice(0, 300) };
+  }
+
+  globalThis.__nfTidy = { parse, analyze, apply, tagsOf, countTags };
 })();

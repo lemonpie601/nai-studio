@@ -65,8 +65,9 @@ const $ = (s, el = document) => el.querySelector(s);
  * 상태
  * ------------------------------------------------------------------ */
 let S = await X.getSettings();
-const init = await chrome.storage.local.get(['history', 'dict', 'snippets', 'trCache', 'stats']);
+const init = await chrome.storage.local.get(['history', 'dict', 'snippets', 'trCache', 'stats', 'imgFavs']);
 let hist = init.history || [];
+let favs = init.imgFavs || {}; // 그림 즐겨찾기 (이름|크기)
 let dict = init.dict || {};
 let snippets = init.snippets || {};
 let trCacheN = Object.keys(init.trCache || {}).length;
@@ -385,6 +386,7 @@ function computeList() {
     if (L.dir === '*') { if (inTrash(r)) return false; }
     else if (L.dir === TRASH) { if (!inTrash(r)) return false; }
     else if (!(r.dirPath === L.dir || r.dirPath.startsWith(L.dir + '/'))) return false;
+    if (L.fav && !favs[X.favKey(r)]) return false;
     if (!terms.length) return true;
     const m = r.meta || {};
     const hay = `${r.name} ${m.prompt || ''} ${(m.chars || []).join(' ')} ${m.neg || ''} ${m.seed != null ? 'seed:' + m.seed : ''}`.toLowerCase();
@@ -396,7 +398,7 @@ function computeList() {
   let out = arr;
   const cur = L.dir === '*' ? '' : L.dir;
   const hasSub = L.dir !== TRASH && arr.some((r) => r.dirPath !== cur);
-  if (!terms.length && hasSub && L.scope !== 'all') {
+  if (!terms.length && !L.fav && hasSub && L.scope !== 'all') { // 즐겨찾기만 볼 땐 날짜로 안 나눔
     const byDay = new Map();
     for (const r of arr) { const k = dayKey(r.mtime); if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(r); }
     L.days = [...byDay.keys()].sort().reverse();
@@ -479,6 +481,7 @@ function viewLibrary() {
     </div>
     <div class="folders" id="dirs"></div>
     <div class="row" style="margin:0 0 12px"><span id="dayNav" class="row" style="gap:8px"></span><span class="cnt" id="lcount"></span><span class="indexing" id="idx"></span><span class="grow"></span>
+      <button class="btn sm ${L.fav ? 'pri' : ''}" id="favOnly" title="별을 누른 그림만 보기">${icon('star', L.fav)} 즐겨찾기만</button>
       <button class="btn sm ${L.pickMode ? 'pri' : ''}" id="selMode" title="눌러서 여러 장 고르기 → 변환 · 이동 · ZIP">${icon('check')} ${L.pickMode ? '선택 끝' : '선택'}</button>
       <button class="btn sm ghost" id="selAll">전체 선택</button></div>
     <div class="gridx" id="grid"></div>
@@ -495,6 +498,14 @@ function viewLibrary() {
     q.t = setTimeout(() => { L.limit = 150; refreshGrid(); }, 140);
   });
   $('#sort', w).addEventListener('change', (e) => { L.sort = e.target.value; refreshGrid(); });
+  $('#favOnly', w).addEventListener('click', (e) => {
+    L.fav = !L.fav;
+    L.sel.clear();
+    const b = e.currentTarget;
+    b.classList.toggle('pri', L.fav);
+    b.innerHTML = `${icon('star', L.fav)} 즐겨찾기만`;
+    refreshGrid();
+  });
   $('#selMode', w).addEventListener('click', (e) => {
     L.pickMode = !L.pickMode;
     if (!L.pickMode) L.sel.clear();
@@ -534,6 +545,7 @@ function viewLibrary() {
     const t = e.target.closest('.tile');
     if (!t) return;
     const i = +t.dataset.i;
+    if (e.target.closest('[data-star]')) { setFav([L.list[i]], !favs[X.favKey(L.list[i])]); return; }
     if (e.target.closest('[data-ck]') || e.ctrlKey || e.metaKey || L.sel.size || L.pickMode) {
       if (e.shiftKey && L.anchor >= 0) selectRange(L.anchor, i);
       else toggleSel(i);
@@ -609,9 +621,33 @@ function tileHTML(r, i) {
   return `<div class="tile${L.sel.has(r.path) ? ' picked' : ''}${r.fresh ? ' fresh' : ''}" data-i="${i}">
     <img alt="" draggable="false" decoding="async">
     <button class="ck" data-ck title="선택 (Ctrl+클릭 · Shift+클릭 범위)">${icon('check')}</button>
+    <button class="star${favs[X.favKey(r)] ? ' on' : ''}" data-star title="즐겨찾기">${icon('star', !!favs[X.favKey(r)])}</button>
     <div class="bdg">${r.fresh ? '<span class="new">NEW</span>' : ''}${ext !== 'PNG' ? `<span>${ext}</span>` : ''}</div>
     <div class="ov"><div class="p">${esc((m && m.prompt) || '')}</div><div class="m" title="${esc(r.path)}">${fmtTime(r.mtime)} · ${fmtBytes(r.size)}</div></div>
   </div>`;
+}
+
+// 별 누르기. 목록을 통째로 다시 그리지 않고 별만 바꿈 (즐겨찾기만 보는 중이면 목록도)
+async function setFav(recs, on) {
+  recs = recs.filter(Boolean);
+  const keys = recs.map(X.favKey);
+  keys.forEach((k) => { if (on) favs[k] = favs[k] || Date.now(); else delete favs[k]; });
+  paintFavs();
+  const r = await chrome.runtime.sendMessage({ type: 'imgFav', keys, on }).catch(() => null);
+  if (!r || !r.ok) { toast('즐겨찾기를 저장하지 못했어요', 'err'); return; }
+  toast(on ? `${recs.length > 1 ? recs.length + '장을 ' : ''}즐겨찾기에 넣었어요` : `${recs.length > 1 ? recs.length + '장을 ' : ''}즐겨찾기에서 뺐어요`, 'ok', 1300);
+}
+function paintFavs() {
+  if (view !== 'library') return;
+  document.querySelectorAll('#grid .tile').forEach((t) => {
+    const r = L.list[+t.dataset.i], b = t.querySelector('[data-star]');
+    if (!r || !b) return;
+    const on = !!favs[X.favKey(r)];
+    if (b.classList.contains('on') !== on) { b.classList.toggle('on', on); b.innerHTML = icon('star', on); }
+  });
+  const lb = $('.lb [data-lb="fav"]');
+  if (lb && LB.cur) { const on = !!favs[X.favKey(LB.cur.r)]; lb.classList.toggle('on', on); lb.innerHTML = icon('star', on); }
+  if (L.fav && !$('#overlay .lb')) refreshGrid(true); // 크게 보는 중엔 순서가 밀리지 않게 닫을 때 다시 그림
 }
 
 function refreshGrid(keepLimit) {
@@ -626,7 +662,7 @@ function refreshGrid(keepLimit) {
   grid.classList.toggle('selecting', L.sel.size > 0 || !!L.pickMode);
   grid.innerHTML = L.list.length
     ? L.list.slice(0, L.limit).map((r, i) => tileHTML(r, i)).join('')
-    : `<div class="empty" style="grid-column:1/-1">${icon('search')}${L.q ? '검색 결과가 없어요' + (L.idx.done < L.idx.total ? ' — 아직 색인 중이라 조금 뒤에 더 나올 수 있어요' : '') : '이 폴더엔 이미지가 없어요'}</div>`;
+    : `<div class="empty" style="grid-column:1/-1">${icon('search')}${L.q ? '검색 결과가 없어요' + (L.idx.done < L.idx.total ? ' — 아직 색인 중이라 조금 뒤에 더 나올 수 있어요' : '') : L.fav ? '아직 즐겨찾기한 그림이 없어요 · 그림 위 별을 눌러 보세요' : '이 폴더엔 이미지가 없어요'}</div>`;
   if (tileIO) tileIO.disconnect();
   tileIO = new IntersectionObserver((ents) => {
     for (const e of ents) {
@@ -705,6 +741,7 @@ function renderSelbar() {
     ${trashMode
       ? `<button class="btn sm" data-sa="restore">${icon('undo')} 복원</button><button class="btn sm danger" data-sa="purge">${icon('trash')} 영구 삭제</button>`
       : `${n === 1 ? `<button class="btn sm" data-sa="copy">${icon('copy')} 프롬프트</button><button class="btn sm" data-sa="rename">${icon('pencil')} 이름</button>` : ''}
+         <button class="btn sm" data-sa="fav">${icon('star')} ${selected().every((x) => favs[X.favKey(x)]) ? '별 빼기' : '즐겨찾기'}</button>
          <button class="btn sm pri" data-sa="convert">${icon('shield')} 메타 제거 변환</button>
          <button class="btn sm" data-sa="move">${icon('move')} 이동</button>
          <button class="btn sm" data-sa="notion" title="고른 그림을 노션 갤러리에 올리기">${icon('upload')} 노션</button>
@@ -720,6 +757,7 @@ function renderSelbar() {
     if (a === 'clear') exitPick();
     else if (a === 'rename') { const i = L.list.indexOf(recs[0]); if (i >= 0) { LB.renameNext = true; openLightbox(i); } }
     else if (a === 'copy') copyText((recs[0].meta && recs[0].meta.prompt) || '', '프롬프트를 복사했어요');
+    else if (a === 'fav') { setFav(recs, !recs.every((x) => favs[X.favKey(x)])); renderSelbar(); }
     else if (a === 'convert') openConvertModal(recs);
     else if (a === 'move') openMoveModal(recs);
     else if (a === 'zip') zipRecs(recs);
@@ -745,6 +783,8 @@ async function moveRec(r, dest, wantName) {
       } catch (e) { console.warn('정보 파일 이동 실패', e); }
     }
   }
+  const fk = X.favKey(r), fk2 = X.favKey({ name: res.name, size: r.size });
+  if (fk !== fk2 && favs[fk]) { favs[fk2] = favs[fk]; delete favs[fk]; chrome.runtime.sendMessage({ type: 'imgFav', rename: [[fk, fk2]] }).catch(() => {}); } // 이름이 바뀌어도 별은 따라감
   const m = await X.idbGet('meta', r.path).catch(() => null);
   if (m) { await X.idbSet('meta', res.path, m); await X.idbDel('meta', r.path); }
   return res;
@@ -802,6 +842,7 @@ async function purgeRecs(recs) {
     await r.dir.removeEntry(r.name);
     if (r.side) for (const s of Object.values(r.side)) await r.dir.removeEntry(s.name).catch(() => {});
     X.idbDel('meta', r.path).catch(() => {});
+    if (favs[X.favKey(r)]) chrome.runtime.sendMessage({ type: 'imgFav', keys: [X.favKey(r)], on: false }).catch(() => {});
   });
   toast(`${ok}장을 영구 삭제했어요${fail ? ` · ${fail}장 실패` : ''}`, fail ? 'err' : 'ok');
 }
@@ -1033,6 +1074,7 @@ function closeLB() {
   LB.cache.forEach((c) => c.then((e) => e && URL.revokeObjectURL(e.url)));
   LB.cache.clear();
   LB.cur = null;
+  if (L.fav && view === 'library') refreshGrid(true); // 크게 보는 동안 뺀 별 반영
 }
 // 사진 한 장 준비: 파일 → 미리 그려 둔(decode) 이미지 + 생성 정보. 앞뒤 사진은 미리 준비해 둬서 넘길 때 안 깜빡임
 function lbEntry(r) {
@@ -1079,6 +1121,7 @@ async function renderLB() {
   lb.querySelector('.lbside').innerHTML = `
       <div class="ih"><div class="grow"><button class="nm rn" data-lb="rename" title="이름 바꾸기 (F2)">${esc(r.name)}${icon('pencil')}</button>
         <div class="sub">${esc(r.dirPath || '/')} · ${fmtTime(r.mtime)} · ${fmtBytes(r.size)} · <span id="lbdim">${ent.w ? `${ent.w}×${ent.h}` : ''}</span></div></div>
+        <button class="ib${favs[X.favKey(r)] ? ' on' : ''}" data-lb="fav" title="즐겨찾기 (F)">${icon('star', !!favs[X.favKey(r)])}</button>
         <button class="ib" data-lb="close" title="닫기 (Esc)">${icon('x')}</button></div>
       <div class="ib2">
         ${r.side
@@ -1108,6 +1151,7 @@ async function lbClick(e) {
   if (!b) return;
   const a = b.dataset.lb;
   if (a === 'close') closeLB();
+  else if (a === 'fav') setFav([r], !favs[X.favKey(r)]);
   else if (a === 'rename') startRename(r);
   else if (a === 'copyAll') {
     const parts = [m.prompt];
@@ -2544,6 +2588,7 @@ chrome.storage.onChanged.addListener((ch, area) => {
   if (area !== 'local') return;
   if (ch.settings) { S = Object.assign({}, X.DEFAULTS, ch.settings.newValue || {}); X.applyTheme(S.theme, S.colors); syncThemeBtn(); }
   if (ch.history) { hist = ch.history.newValue || []; if (view === 'history') renderHistList(); }
+  if (ch.imgFavs) { favs = ch.imgFavs.newValue || {}; paintFavs(); }
   if (ch.dict) { dict = ch.dict.newValue || {}; if (view === 'dict') renderDictList(); }
   if (ch.snippets) { snippets = ch.snippets.newValue || {}; if (view === 'snippets') { renderSnList(); renderSnTest(); } }
   if (ch.trCache) trCacheN = Object.keys(ch.trCache.newValue || {}).length;
@@ -2608,6 +2653,7 @@ document.addEventListener('keydown', (e) => {
   if (LB.open) {
     if (typing) return;
     if (e.key === 'F2') { e.preventDefault(); const r = L.list[LB.i]; if (r && !inTrash(r)) startRename(r); }
+    else if (e.key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey) { const r = L.list[LB.i]; if (r) setFav([r], !favs[X.favKey(r)]); }
     else if (e.key === 'Escape') closeLB();
     else if (e.key === 'ArrowLeft' && LB.i > 0) { LB.i--; renderLB(); }
     else if (e.key === 'ArrowRight' && LB.i < L.list.length - 1) { LB.i++; renderLB(); }

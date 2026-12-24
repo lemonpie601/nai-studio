@@ -1,4 +1,4 @@
-import { getRoot, getDir, writeFile, writeText, writeSidecars, computeTarget, convertBlob, convOpts, outKind, saveConvert, idbGet, idbSet, idbAll, listImages, makeThumb, readImageMeta, readSidecar, blobToDataURL, makeQueue } from './shared.js';
+import { favKey, getRoot, getDir, writeFile, writeText, writeSidecars, computeTarget, convertBlob, convOpts, outKind, saveConvert, idbGet, idbSet, idbAll, listImages, makeThumb, readImageMeta, readSidecar, blobToDataURL, makeQueue } from './shared.js';
 
 // 서비스 워커에선 폴더 핸들로 파일을 못 써서, 이 보이지 않는 문서가 대신 씀
 // (NovelAI 페이지의 패널도 폴더를 직접 못 만지므로, 사진 목록 · 썸네일도 여기서 만들어 보내 줌)
@@ -110,7 +110,7 @@ async function write(msg) {
     dirsCache.dirs.sort();
   }
   libCache = null; // 새 사진 → 목록 다시 읽기
-  return { ok: true, via: 'folder', path: r.path, name: r.name, side };
+  return { ok: true, via: 'folder', path: r.path, name: r.name, size: blob.size, side };
 }
 
 /* ---------- 패널용 사진 보기 ---------- */
@@ -188,11 +188,12 @@ async function lib(msg) {
   if (msg.op === 'list') {
     const dir = msg.dir || '';
     const inDir = files.filter((f) => f.dirPath !== TRASH && !f.dirPath.startsWith(TRASH + '/') && (!dir || f.dirPath === dir || f.dirPath.startsWith(dir + '/')));
-    let list = inDir;
+    const fav = msg.fav ? new Set(msg.favs || []) : null; // 즐겨찾기만 보기: 지금 폴더 아래 전부에서
+    let list = fav ? inDir.filter((f) => fav.has(favKey(f))) : inDir;
     const terms = String(msg.q || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
     if (terms.length) {
       const [capIdx, pngIdx] = await Promise.all([idbAll('meta'), idbAll('pngmeta')]);
-      list = inDir.filter((f) => {
+      list = list.filter((f) => {
         const m = capIdx.get(f.path) || pngIdx.get('m2|' + mkey(f)) || {};
         const hay = `${f.name} ${m.prompt || ''} ${(m.chars || []).join(' ')}`.toLowerCase();
         return terms.every((t) => hay.includes(t));
@@ -200,7 +201,7 @@ async function lib(msg) {
     }
     // 지금 폴더 바로 안의 폴더들
     const kids = new Map();
-    for (const f of inDir) {
+    for (const f of fav ? [] : inDir) {
       if (!f.dirPath || (dir && !f.dirPath.startsWith(dir + '/'))) continue;
       if (dir && f.dirPath === dir) continue;
       const rest = dir ? f.dirPath.slice(dir.length + 1) : f.dirPath;
@@ -224,8 +225,22 @@ async function lib(msg) {
     }
     const off = msg.offset || 0, lim = msg.limit || 24;
     const page = list.slice(off, off + lim);
-    const items = await Promise.all(page.map(async (f) => ({ path: f.path, name: f.name, mtime: f.mtime, thumb: await thumbData(f) })));
+    const items = await Promise.all(page.map(async (f) => ({ path: f.path, name: f.name, key: favKey(f), mtime: f.mtime, thumb: await thumbData(f) })));
     return { ok: true, folder: root.name, total: list.length, dirs, items, days, day };
+  }
+
+  // 자주 쓴 태그: 폴더에 있는 그림들의 생성 정보에서 (확장이 저장했거나 스튜디오가 한 번 읽은 그림)
+  if (msg.op === 'tags') {
+    const fav = msg.fav ? new Set(msg.favs || []) : null;
+    const pics = files.filter((f) => f.dirPath !== TRASH && !f.dirPath.startsWith(TRASH + '/') && (!fav || fav.has(favKey(f))));
+    const [capIdx, pngIdx] = await Promise.all([idbAll('meta'), idbAll('pngmeta')]);
+    const metas = [];
+    for (const f of pics) {
+      let m = capIdx.get(f.path) || pngIdx.get('m2|' + mkey(f));
+      if (!m && fav) m = (await readSidecar(f.side).catch(() => null)) || (await f.handle.getFile().then(readImageMeta).catch(() => null)); // 즐겨찾기는 몇 장 안 되니 직접 읽음
+      if (m && (m.prompt || m.neg)) metas.push(m);
+    }
+    return { ok: true, total: pics.length, read: metas.length, tags: globalThis.__nfTidy.countTags(metas) };
   }
 
   if (msg.op === 'full') {
@@ -233,7 +248,7 @@ async function lib(msg) {
     if (!f) return { ok: false, reason: 'gone' };
     const file = await f.handle.getFile();
     const meta = (await idbGet('meta', f.path).catch(() => null)) || (await readSidecar(f.side)) || (await readImageMeta(file).catch(() => null));
-    return { ok: true, path: f.path, name: f.name, mtime: f.mtime, size: file.size, data: await blobToDataURL(file), meta: slimMeta(meta) };
+    return { ok: true, path: f.path, name: f.name, key: favKey(f), mtime: f.mtime, size: file.size, data: await blobToDataURL(file), meta: slimMeta(meta) };
   }
   return { ok: false, reason: 'op' };
 }
