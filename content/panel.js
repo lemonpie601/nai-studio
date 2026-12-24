@@ -6474,11 +6474,10 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
   const SN = { q: '', name: '', text: '', editing: '' };
   function renderSnip() {
     bd.innerHTML = `
-      <div class="row"><span class="cnt">앞에 붙일 기호</span><div class="seg" data-r="trig">${TRIGGERS.map((c) => `<button data-tg="${esc(c)}" class="${TG() === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div></div>
+      <div class="row"><span class="cnt">앞에 붙일 기호</span><div class="seg" data-r="trig">${TRIGGERS.map((c) => `<button data-tg="${esc(c)}" class="${TG() === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div><span class="grow"></span><button class="btn sm" data-act="tidy" title="마지막으로 클릭한 프롬프트 칸에서 겹치는 태그 · 긴 표현 · 센 가중치를 찾아요">칸 정리</button></div>
       <div class="card">
-        <div class="lbl">${SN.editing ? `${esc(TG() + SN.editing)} 고치기` : '새 치환어'} ${tip(`프롬프트 칸에서 ${TG()} 를 치면 목록이 떠요. Enter 로 넣고 Shift+Enter 면 펼쳐서 넣어요. 칸엔 짧게 두면 생성 버튼을 누르는 순간 펼쳐져요. 미리 펼쳐 보려면 Alt+E. 치환어 안에 다른 치환어를 넣어도 돼요.`)}<span class="grow"></span>
+        <div class="lbl"><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0">${SN.editing ? `${esc(TG() + SN.editing)} 고치기` : '새 치환어'}</span> ${tip(`프롬프트 칸에서 ${TG()} 를 치면 목록이 떠요. Enter 로 넣고 Shift+Enter 면 펼쳐서 넣어요. 칸엔 짧게 두면 생성 버튼을 누르는 순간 펼쳐져요. 미리 펼쳐 보려면 Alt+E. 치환어 안에 다른 치환어를 넣어도 돼요.`)}<span class="grow"></span>
           <button class="btn sm" data-act="grab" title="마지막으로 클릭한 프롬프트 칸 내용을 가져와요">${icon('download')} 칸 내용</button>
-          <button class="btn sm" data-act="tidy" title="마지막으로 클릭한 프롬프트 칸에서 겹치는 태그 · 긴 표현 · 센 가중치를 찾아요">칸 정리</button>
           <button class="btn sm" data-act="importChunks" title="지금 프롬프트 칸들에 들어 있는 NovelAI 청크를 이름 그대로 치환어로 가져와요. 폴더의 _백업/치환어.txt 에도 남아요.">${icon('download')} NovelAI 청크 가져오기</button></div>
         <div class="row" style="flex-wrap:nowrap;margin-bottom:8px"><span class="snt">${esc(TG())}</span><input class="in" data-r="name" placeholder="이름 (예: 미오)" value="${esc(SN.name)}"></div>
         <textarea class="ta" data-r="text" placeholder="펼쳐질 내용&#10;예) 1girl, silver hair, long hair, red eyes, gothic dress">${esc(SN.text)}</textarea>
