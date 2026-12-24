@@ -2868,6 +2868,7 @@ svg{flex:none;width:18px;height:18px}
       if (CK.form && e.key === 'Escape') { CK.form = null; ckRender(true); return; }
       if (CK.form && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); ckSaveForm(); }
     });
+    el.addEventListener('paste', taPaste);
     ['keydown', 'keyup', 'keypress', 'paste', 'copy', 'cut'].forEach((t) => h.addEventListener(t, (e) => e.stopPropagation()));
   }
   function ckRender(force) {
@@ -4392,9 +4393,18 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     }
     r.deleteContents();
     r.insertNode(frag);
+    // 줄바꿈으로 끝나는 글은 맨 뒤에 자리만 잡는 <br> 가 하나 더 붙어 있음 (peHtml)
+    // → 뒤에 내용이 있으면 빼고, 없으면 커서를 그 앞에 둠. 예전엔 이어 쓰면 줄바꿈이 두 번 들어갔음
+    let atBr = null;
+    if (last && last.nodeName === 'BR' && last.previousSibling && last.previousSibling.nodeName === 'BR') {
+      let nx = last.nextSibling;
+      while (nx && nx.nodeType === 3 && !nx.data) nx = nx.nextSibling;
+      if (nx) { const keep = last.previousSibling; last.remove(); last = keep; } else atBr = last;
+    }
     if (last) {
       const nr = document.createRange();
-      if (last.nodeType === 3) nr.setStart(last, last.data.length);
+      if (atBr) nr.setStartBefore(atBr);
+      else if (last.nodeType === 3) nr.setStart(last, last.data.length);
       else nr.setStartAfter(last);
       nr.collapse(true);
       if (sel) { sel.removeAllRanges(); sel.addRange(nr); }
@@ -4578,13 +4588,26 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     if (S.snipExpand && hasKnownTokens()) expandFieldsForGenerate();
     setTimeout(() => { const b = findGenButton(); if (b && !b.disabled) b.click(); else toast('지금은 생성할 수 없어요 (생성 버튼이 꺼져 있어요)', 'info', 1800); }, 80);
   }
+  // NovelAI 칸에서 복사한 글: 클립보드의 '글자' 쪽은 줄바꿈마다 빈 줄이 하나씩 더 들어 있음(\n\n) → 문단이 살아 있는 html 쪽을 읽음
+  const pmClip = (html) => (html && /data-pm-slice/.test(html) ? htmlToSrc(html) : '');
+  // 글 상자(textarea)에 붙여넣을 때도 같게. 청크 칩이 섞인 글은 브라우저 기본 붙여넣기에 맡김
+  function taPaste(e) {
+    const ta = e.composedPath()[0];
+    if (!ta || ta.tagName !== 'TEXTAREA' || !e.clipboardData) return;
+    const src = pmClip(e.clipboardData.getData('text/html'));
+    if (!src || src.indexOf('\n') < 0 || /⟦/.test(src)) return;
+    e.preventDefault();
+    if (ta.getRootNode().activeElement === ta && document.execCommand('insertText', false, src)) return; // Ctrl+Z 가 되는 쪽 먼저
+    ta.setRangeText(src, ta.selectionStart, ta.selectionEnd, 'end');
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+  }
   // 붙여넣기: NovelAI 칩은 칩으로, 나머지는 글자로
   function cmPaste(e) {
     const pe = e.target.closest && e.target.closest('.pe');
     if (!pe) return;
     e.preventDefault();
     const dt = e.clipboardData, html = dt.getData('text/html');
-    const src = html && /macro-node/.test(html) ? htmlToSrc(html) : dt.getData('text/plain');
+    const src = pmClip(html) || (html && /macro-node/.test(html) ? htmlToSrc(html) : dt.getData('text/plain').replace(/\r\n?/g, '\n'));
     peInsert(pe, peHtml(src), false);
   }
   // 끌어서 캐릭터 순서 바꾸기 + 폴더 옮기기 (활성 캐릭터 순서도 함께 동기화)
@@ -6158,6 +6181,7 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
       if (t !== 'paste' && e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); // 안 막으면 크롬이 그 그림을 이 탭에 열어 버려서 NovelAI 가 사라짐
       e.stopPropagation();
     }));
+    host.addEventListener('paste', taPaste);
 
     const tipBox = document.createElement('div');
     tipBox.className = 'tipbox';
@@ -7070,7 +7094,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     // 짧게: 버전마다 눈에 띄는 것만 한두 줄 (자잘한 수정은 '그 밖에 N가지'로 묶음)
     notes: [
-      ['1.12.0', ['노션 꾸미기: 그림을 갤러리 메뉴판으로, 그림체 · 네거티브는 따로 두거나 빼고, 카드 고치기 · 지우기까지 (스튜디오 → 노션)', "확장을 새로고침할 때마다 '지금 크기 저장' 버튼이 늘어나던 문제 수정", '골라서 저장: 날짜가 바뀌면 폴더 날짜도 알아서 오늘로']],
+      ['1.12.0', ['노션 꾸미기: 그림을 갤러리 메뉴판으로, 그림체 · 네거티브는 따로 두거나 빼고, 카드 고치기 · 지우기까지 (스튜디오 → 노션)', 'NovelAI 칸에서 복사해 붙여넣으면 줄바꿈이 두 번 들어가던 문제 수정', "확장을 새로고침할 때마다 '지금 크기 저장' 버튼이 늘어나던 문제 수정", '골라서 저장: 날짜가 바뀌면 폴더 날짜도 알아서 오늘로']],
       ['1.11.0', ['저장 폴더를 바꾸면 바로 새 폴더로 인식', '그림 설정을 불러온 뒤 캐릭터가 지워질 수 있던 문제 수정']],
       ['1.10.30', ['NovelAI 기본 청크 창: 폴더 밖으로 끌면 빠지게 · 폴더째 끌어 옮기기']],
       ['1.10.29', ['NovelAI 기본 청크 창: 분류 안에 폴더를 여러 단계로 만들고 접기']],
