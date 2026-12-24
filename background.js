@@ -326,9 +326,18 @@ const handlers = {
     return { ok: true };
   }),
   save: saveImage,
+  // 그림 즐겨찾기 (여러 창에서 눌러도 서로 덮지 않게 한 줄로)
+  imgFav: (msg) => serial(async () => {
+    const { imgFavs = {} } = await chrome.storage.local.get('imgFavs');
+    for (const k of msg.keys || []) { if (msg.on) imgFavs[k] = imgFavs[k] || Date.now(); else delete imgFavs[k]; }
+    if (msg.rename) for (const [a, b] of msg.rename) if (imgFavs[a]) { imgFavs[b] = imgFavs[a]; delete imgFavs[a]; }
+    await chrome.storage.local.set({ imgFavs });
+    return { ok: true };
+  }),
   // 패널의 "내 폴더" 사진 보기 — 폴더는 offscreen 문서만 읽을 수 있어서 거기로 전달
   async lib(msg) {
-    return toOffscreen({ type: 'lib', op: msg.op, dir: msg.dir, q: msg.q, offset: msg.offset, limit: msg.limit, path: msg.path, fresh: msg.fresh, day: msg.day, scope: msg.scope });
+    const favs = msg.fav ? Object.keys((await chrome.storage.local.get('imgFavs')).imgFavs || {}) : [];
+    return toOffscreen({ type: 'lib', fav: !!msg.fav, favs, op: msg.op, dir: msg.dir, q: msg.q, offset: msg.offset, limit: msg.limit, path: msg.path, fresh: msg.fresh, day: msg.day, scope: msg.scope });
   },
   // 골라서 저장 — 기본 폴더 · 이름 · 고를 수 있는 폴더 목록 (skipDirs 면 디스크 대기 없이 즉시 응답)
   async saveTarget(msg) {

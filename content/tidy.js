@@ -61,16 +61,17 @@
       else if ((c === ',' && !br) || c === '\n') { flush(i); from = i + 1; br = 0; }
     }
     flush(end);
+    const sents = sentences(s, end);
     let unclosed = false;
     if (g) { unclosed = true; close(end, end); }
-    for (const it of items) { it.key = /["⟦%]/.test(it.text) ? it.text : norm(it.text); it.lock = !!(it.g && (it.g.lock || it.g.span)) || /^(?:source|target|mutual)#/.test(it.key); it.w = it.g ? it.g.w : 1; it.words = it.key.split(' ').filter(Boolean); it.raw = /[⟦⟧"{}[\]()%:|]/.test(it.text) || /[^\x00-\x7f]/.test(it.text) || it.text.length > 200 || NEG.test(it.key) || it.lock; }
+    for (const it of items) { it.key = /["⟦%]/.test(it.text) ? it.text : norm(it.text); it.lock = !!(it.g && (it.g.lock || it.g.span)) || /^(?:source|target|mutual)#/.test(it.key) || sents.some(([a, b]) => it.from < b && it.to > a); it.w = it.g ? it.g.w : 1; it.words = it.key.split(' ').filter(Boolean); it.raw = /[⟦⟧"{}[\]()%:|]/.test(it.text) || /[^\x00-\x7f]/.test(it.text) || it.text.length > 200 || NEG.test(it.key) || it.lock; }
     // '… across neck, collarbones, shoulders and arms' 처럼 쉼표로 이어진 한 문장은 잘라서 건드리지 않음
     items.forEach((it, n) => {
       if (!/^(?:[\w-]+ ){0,2}and [\w-]+(?: [\w-]+)?$/.test(it.key) || !n) return;
       it.raw = true;
       for (let j = n - 1; j >= 0 && items[j].g === it.g && !s.slice(items[j].to, items[j + 1].from).includes('\n'); j--) { items[j].raw = true; if (items[j].words.length > 2) break; }
     });
-    return { src: s, end, items, groups: groups.filter((x) => x.items.length), stray, unclosed, glued, segs: seg + 1 };
+    return { src: s, end, items, groups: groups.filter((x) => x.items.length), stray, unclosed, glued, sents, segs: seg + 1 };
   }
   const NEG = /\b(?:no|not|without|never|non)\b/; // 'no bangs' 를 'bangs' 로 바꾸면 안 됨
   const norm = (t) => String(t).toLowerCase().replace(/_/g, ' ').replace(/[’]/g, "'").replace(/\s+/g, ' ').replace(/^[\s.]+|[\s.]+$/g, '');
@@ -154,10 +155,141 @@
 
   const SIDE = /\b(left|right|one eye)\b/, HASCOLOR = re('(?:^|[ -])<C>(?:$|[ -])');
 
+  /* ---------- 문장 → 짧은 표현 ----------
+   * GPT 가 써 준 'She has long, flowing silver hair that cascades down her back.' 같은 문장.
+   * 머리말(This is an illustration of) · 주어(She has / Her eyes are) · 분위기 꼬리(creating a dreamy atmosphere)를 걷고 그릴 것만 남김.
+   * 모르는 모양의 문장은 그대로 둠. 두 사람이 나오면 누구 이야기인지 사라지므로 주어는 안 걷음 */
+  const VERBS = { stands: 'standing', sits: 'sitting', kneels: 'kneeling', lies: 'lying', leans: 'leaning', walks: 'walking', runs: 'running', holds: 'holding', gazes: 'gazing', smiles: 'smiling', stares: 'staring', wears: 'wearing', raises: 'raising', rests: 'resting', floats: 'floating', poses: 'posing', performs: 'performing', dances: 'dancing', carries: 'carrying', rides: 'riding', sleeps: 'sleeping', reads: 'reading', wields: 'wielding', grips: 'gripping', extends: 'extending', crouches: 'crouching', cascades: 'cascading', flows: 'flowing', falls: 'falling', spills: 'spilling', drapes: 'draping', reaches: 'reaching', glows: 'glowing', stretches: 'stretching', clings: 'clinging', peeks: 'peeking', hangs: 'hanging', draws: 'drawing', descends: 'descending', flies: 'flying', jumps: 'jumping', swims: 'swimming', plays: 'playing', drinks: 'drinking', eats: 'eating', hovers: 'hovering' };
+  const PRON = Object.assign({ looks: 'looking', faces: 'facing', points: 'pointing', frames: 'framing', trails: 'trailing' }, VERBS); // 명사로도 쓰이는 것 (주어가 분명할 때만)
+  const V = '(' + Object.keys(VERBS).join('|') + ')', VP = '(' + Object.keys(PRON).join('|') + ')';
+  const WHO = '(?:she|he|they|it|the (?:(?:young|adult|beautiful|cheerful) )?(?:girl|boy|woman|man|lady|character|figure|subject|idol|protagonist))';
+  const MOODN = "(?:sense|feeling|air|aura|atmosphere|mood|vibe|impression|presence|elegance|beauty|charm|grace|mystery|mystique|personality|confidence|energy|ambiance|ambience|serenity|tranquility|nostalgia|warmth|drama|emotions?|tone|allure|sophistication|innocence|intensity|quality|scene|composition|overall look|dreaminess|depth|realism|determination|majesty|sorrow|story|narrative)";
+  const MAKING = '(?:creating|evoking|conveying|exuding|radiating|enhancing|emphasizing|suggesting|giving|lending|adding|capturing|hinting at|contributing to|reinforcing|highlighting|making|showing|reflecting (?!off|in|on|from|across)|embodying|complementing|symbolizing|expressing|bringing|completing|accentuating)';
+  const TAILB = '\\b(?:(?! and [a-z]+ing\\b)[^,;])*?\\b' + MOODN + '\\b(?: (?:of|to|and|in|for) [^,;]{0,45})?(?=,|;|$)';
+  const TAIL = new RegExp('(?:, and|,| and) (?:thereby |further |subtly |perfectly )?' + MAKING + TAILB, 'i');
+  const TAILX = new RegExp(' (?:exuding|radiating|evoking|conveying)' + TAILB, 'i'); // 분위기에만 쓰는 말은 쉼표가 없어도
+  const TAIL0 = /,? (?:filled with|with|carrying) an? (?:quiet |deep |subtle |gentle |strong )?(?:sense|air|aura|feeling) of [^,;]*(?=,|;|$)/i;
+  const TAIL2 = new RegExp(',? (?:that|which) (?:lights? up the (?:entire |whole )?(?:scene|room)|(?:adds?|creates?|gives?|enhances?|complements?|exudes?|conveys?|evokes?|brings?|captures?)' + TAILB + ')', 'i');
+  // 비유는 머리카락 · 빛의 움직임을 꾸밀 때만 뺌 (tattoo that looks like a moon · mask like a fox 는 모양이므로 둠)
+  const SIMILE = /\b((?:cascad|flow|fall|spill|shin|glow|glint|shimmer|sparkl|gleam|billow|trail|drift)(?:e?s|ing)?(?: [a-z]+){0,5}?) like (?:an? |the )?[a-z-]+(?: [a-z-]+){0,3}?(?=,|;|$| with | and | as )/i;
+  const ADJW = '(?:long|short|soft|bright|dark|deep|sharp|large|big|small|messy|silky|flowing|wavy|straight|elegant|delicate|gentle|warm|cool|cold|calm|sleek|thick|thin|pale|smooth|sparkling|piercing|expressive|glossy|shiny|loose|tight|heavy|light|vivid|rich|beautiful|slender|tall|graceful|ornate|intricate|luxurious|fluffy|worn|tattered|simple|clean)';
+  const BODY = '(?:[a-z-]+ ){0,2}(?:hair|eyes|skin|lips|expression|face|gaze|smile|cheeks|nose|hands|legs|nails|beard|build|posture|pose|dress|gown|armor|coat|cloak|cape|shirt|skirt|jacket|kimono|uniform|boots|shoes|wings|tail|ears|horns|makeup|bangs)';
+  const PIECE = '(?:smile|necklace|pendant|expression|earrings?|bracelet|choker|ribbon|hat|belt|cape|scarf|sword|staff|crown|tiara|jacket|coat|skirt|boots|gloves|stockings|ring|bag|umbrella|bow)';
+  const PART2 = '(?:up|down|pinned|cropped|layered|tucked|draped|wrapped|tied|styled|pulled|braided|framed|adorned|decorated|arranged|gathered|closed|open|half-open|half|hidden|covered|fixed|locked|focused|painted|parted|slicked|streaked|swept|dyed|crossed|folded|filled|made|lined|surrounded|illuminated|lit|spread|curled|cut|trimmed|embroidered)';
+  const strip = (x) => x.replace(/^(?:and |but |while |as |with )+/i, '').replace(/^(?:an? |the )/i, '');
+  const adjs = (x) => x.replace(/,? and |, /g, ' ');
+  // 두 사람 이상: 그 / 그녀가 같이 나오거나, 사람이 여럿이라고 적힌 글
+  const isMulti = (t) => (/\b(?:she|her|girl|woman|lady)\b/i.test(t) && /\b(?:he|his|him|boy|man)\b/i.test(t)) || /\b(?:two|three|four|both|several|other|another|second) (?:[a-z-]+ ){0,2}(?:girls?|boys?|wom[ae]n|m[ae]n|characters?|people|person|friends|figures?|siblings|sisters|brothers|one)\b/i.test(t) || /\bon the left\b[\s\S]*\bon the right\b/i.test(t);
+  function prose(sentence, multi) {
+    let t = sentence.trim().replace(/[.!?]+$/, '').replace(/\s+/g, ' ');
+    const src = t, name = /^[A-Z][a-z]*\.? [A-Z]/.test(t);
+    let m;
+    // 머리말
+    t = t.replace(/^(?:please )?(?:create|generate|draw|make|design|imagine|depict) (?:me )?(?:an? |the )?(?:[\w-]+ ){0,4}(?:image|illustration|picture|scene|portrait|artwork) (?:of|with|where|showing|depicting|featuring|that shows) /i, '')
+      .replace(/^(?:this|the) (?:image|scene|picture|artwork|illustration|portrait|piece|story) (?:is set|takes place) (?=in |at |on |during |inside |under )/i, '')
+      .replace(/^(?:this|the) (?:image|picture|artwork|illustration|portrait|piece|scene) (?:shows|depicts|features|portrays|presents|showcases) /i, '')
+      .replace(/^(?:this|the) (?:overall )?(?:image|picture|artwork|illustration|art) (?:is|should be) (?:rendered|drawn|done|created) in (?=an? |the )/i, '')
+      .replace(/^the (?:overall )?(?:art )?style is (?=[a-z])/i, '')
+      .replace(/^the composition is (?=an? (?:[a-z-]+ ){0,2}(?:close-up|shot|portrait|view))/i, '')
+      .replace(/^the (?:photo|shot|image|scene) is (?:taken|viewed|seen|shown) (?=from )/i, '')
+      .replace(/^this is (?=an? |the )/i, '')
+      .replace(/^(?:an? |the )?(?:(?:highly|very|incredibly|beautifully) )?(?:(?:detailed|beautiful|stunning|high-quality|anime-style|anime|digital|vibrant|breathtaking|gorgeous|striking|captivating),? )*(?:illustration|image|picture|artwork|drawing|painting|rendering) (?:of|depicting|showing|featuring) /i, '');
+    // 문장 전체가 분위기: 'is + 느낌말' 이거나 'evokes a sense of …' 일 때만 (at · by · of · with 처럼 실제 내용이 이어지면 둠)
+    if (/^(?:the |her |his |their |an? )?(?:overall |general |entire |whole )?(?:mood|atmosphere|ambiance|ambience|aura|presence|aesthetic|tone|vibe|feeling|demeanor|energy)(?: of (?:the|this) (?:image|scene|picture))? (?:is|are|feels?|remains?|should be|should feel) (?:one of )?(?:[a-z-]+(?:,? and |,? yet |,? but |, | )){0,5}[a-z-]+$/i.test(t) && !/ (?:at|by|with|in|on|set|from|under) /i.test(t)) return '';
+    if (new RegExp('^(?:the |her |his |their |an? )?(?:overall |general |entire |whole )?(?:mood|atmosphere|ambiance|ambience|aura|presence|aesthetic|tone|vibe|demeanor|energy|scene|composition|image|artwork|picture|colou?r palette|colou?rs?) (?:exudes?|evokes?|conveys?|radiates?|captures?|emphasizes?|enhances?|creates?|adds?)\\b[^,;]*\\b(?:' + MOODN + '|moment)\\b(?: of [a-z ,]{3,60}| and [a-z ]{3,30})?$', 'i').test(t)) return '';
+    if (/^(?:the |this )(?:whole |entire )?(?:scene|image|place) feels (?:[a-z-]+(?:,? and |,? yet |, )){0,3}[a-z-]+$/i.test(t)) return '';
+    for (let n = 0; n < 6; n++) { const b0 = t; t = t.replace(TAIL0, '').replace(TAIL, '').replace(TAILX, '').replace(TAIL2, ''); if (t === b0) break; }
+    t = t.replace(SIMILE, '$1');
+    t = t.replace(/\b(?:gracefully|gently|softly|elegantly|delicately|beautifully|effortlessly|subtly|perfectly|proudly|quietly|confidently) /gi, '').replace(/ (?:gracefully|gently|softly|elegantly|delicately|beautifully|effortlessly|subtly|perfectly|proudly|quietly|confidently)(?=,|$)/gi, '');
+    t = t.replace(/\b(?:an? )?(?:(?:striking|vivid|deep|brilliant|beautiful|rich|soft|captivating|mesmerizing|stunning|bright) )?(?:shade|hue|tone)s? of /gi, '');
+    for (let n = 0; n < 3; n++) t = t.replace(new RegExp('\\b(' + ADJW + '), (?=(?:[a-z-]+ ){1,4}(?:hair|eyes|skin|bangs|dress|lashes|eyelashes|lips|smile|gown|coat|jacket|hands|legs|light|lighting))', 'gi'), '$1 ');
+    t = t.replace(new RegExp(',? (?:that|which) ' + VP + '\\b', 'gi'), (x, v) => ' ' + PRON[v.toLowerCase()]).replace(/,? (?:along with|as well as|paired with|together with|combined with|complemented by|accompanied by) /gi, ', ');
+    // 배경 · 빛 · 시점
+    if ((m = t.match(/^(?:the )?background (?:is|shows|features|depicts|includes|contains|consists of|reveals) (?!not\b)(?:filled with |set in )?(.+)$/i))) {
+      const k = m[1].indexOf(','), h = strip(k < 0 ? m[1] : m[1].slice(0, k)), more = k < 0 ? '' : m[1].slice(k);
+      t = (/^(?:(?:very|slightly|softly) )?(?:simple|plain|blurred|blurry|white|black|dark|grey|gray|bright|solid|minimal|minimalist)(?:(?: and)? [a-z-]+){0,2}$/i.test(h) && !/ (?:in|on|of|with|to) /.test(h) ? adjs(h) + ' background' : h + ' in the background') + more;
+    } else if ((m = t.match(/^in the background,? (?:there (?:is|are) )?(.+)$/i))) t = strip(m[1]) + (/ (?:is|are|stands?|glows?|rises?) /.test(m[1]) ? '' : ' in the background');
+    else if ((m = t.match(/^(.+?) fills? the background\b(.*)$/i))) t = strip(m[1]) + ' in the background' + m[2];
+    else if ((m = t.match(/^(?:the )?(?:lighting|light) is ([a-z-]+(?:(?:, and| and|,) [a-z-]+){0,3})(?=,|$)(.*)$/i)) && !/ing\b/.test(m[1])) t = adjs(m[1]) + ' lighting' + m[2];
+    else if ((m = t.match(/^(?:the )?(?:camera|shot|view|perspective|viewpoint)(?: angle)? is (?:taken |shown |set )?(?:slightly |from )*(?:an? )?(?:slightly )?(low|high|above|below|behind)\b(?: angle)?(.*)$/i))) t = ({ low: 'from below', high: 'from above' }[m[1].toLowerCase()] || 'from ' + m[1].toLowerCase()) + m[2];
+    else if (multi) { /* 누구 이야기인지 남겨야 함 */ }
+    else if ((m = t.match(/^(?:her|his|their) (?:outfit|attire|clothing|clothes|ensemble|costume|look) (?:consists? of|includes?|features?|is) (?=an? )(.+)$/i))) t = strip(m[1]);
+    else if ((m = t.match(new RegExp('^(?:her|his|their|the) (' + BODY + ') (?:is|are|appears?|looks?) (?!not\\b)(.+)$', 'i')))) {
+      const k = m[2].search(/, | with /), head = k < 0 ? m[2] : m[2].slice(0, k), left = k < 0 ? '' : m[2].slice(k);
+      // 꾸밈말뿐일 때만 앞으로 옮김: 'long and red' → long red hair.  'hidden behind …' · 'full of …' 는 is 만 뺌
+      if (/^(?:(?!a\b|an\b|the\b|not\b|full\b)[a-z-]+)(?:(?:, and| and|,)? (?!of\b|in\b|on\b|to\b|by\b|as\b|behind\b|hair\b|eyes\b)[a-z-]+){0,3}$/i.test(head) && !new RegExp('\\b' + PART2 + '\\b', 'i').test(head)) t = adjs(head) + ' ' + m[1] + left;
+      else if (new RegExp('^(?:(?:slightly|partially|neatly|loosely|half) )?' + PART2 + '\\b', 'i').test(head)) t = m[1] + ' ' + m[2];
+    } else {
+      const own = new RegExp('^' + WHO + ' (?:has|have) (?:no|her|his|their)\\b', 'i').test(t); // 'has no hat' · 'has her back to the viewer'
+      if (!own) t = t.replace(new RegExp('^' + WHO + ' (?:also )?(?:has|have|possesses|sports) ', 'i'), '');
+      t = t.replace(new RegExp('^' + WHO + ' (?:is |are )?(?:also )?(?:wearing|wears|dressed in|clad in|attired in) ', 'i'), '')
+        .replace(new RegExp('^' + WHO + ' (?:is|are) (?=[a-z]+ing\\b)', 'i'), '')
+        .replace(new RegExp('^' + WHO + ' ' + VP + '\\b', 'i'), (x, v) => PRON[v.toLowerCase()])
+        .replace(new RegExp('^((?:an? |the )(?:(?!(?:has|have|is|are|and|that|which|who|wears) )[a-z-]+,? ){0,7}?(?!(?:has|have|is|are|and|that|which|who|wears) )[a-z-]+) (?:is )?' + V + '\\b', 'i'), (x, w, v) => w + ' ' + VERBS[v.toLowerCase()])
+        .replace(/^(the (?:[a-z-]+ ){0,2}[a-z]{2,15}) (?:is|are) (?=(?:wearing|sitting|standing|holding|lying|running|sleeping|painted|lined|covered|made|filled|surrounded|illuminated|lit)\b)/i, '$1 ');
+    }
+    if (!multi) { // 뒤 절의 주어도 걷음
+      t = t.replace(new RegExp(',? and (?:she |he |they )?(?:is |are )?(?:has |have |wears |wearing )?(?:an? |her |his )(?=(?:[a-z-]+ ){0,4}' + PIECE + '\\b)', 'gi'), ', ')
+        .replace(new RegExp(',? (?:and )?(?:her|his) (' + BODY + ') (?:is|are) (?=(?:slightly |partially )?' + PART2 + '\\b)', 'gi'), ', $1 ')
+        .replace(/, (?:and )?(?:she|he) (?:is|are) (?=[a-z]+ing\b)/gi, ', ').replace(/,? while (?=[a-z]+ing\b)/gi, ', ')
+        .replace(new RegExp('\\b(' + PIECE + ') (?:rests?|sits?|hangs?|lies) (?=around|on|at|across|against)', 'gi'), '$1 ');
+    }
+    t = t.replace(/ in (?:the )?center of the (?:image|frame|composition)/gi, '').replace(/ to the scene\b/gi, '');
+    if (t === src) return src;
+    t = t.split(/,+ */).map((x) => (multi ? x.trim().replace(/^and /i, '') : strip(x.trim()))).filter(Boolean).join(', ').replace(/\s+/g, ' ');
+    if (!name) t = t.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
+    t = t.replace(/[\s,;]+$/, '');
+    // 말이 잘려 어색해진 결과는 버림
+    if (!t || /\b(?:is|are|a|an|the|of|with|and|to|in|her|his)$/i.test(t) || t.split(' ').length < 2) return src;
+    return t;
+  }
+  // 문장 찾기: 마침표로 끝나고, 낱말이 5개 넘고, 문장다운 말이 있는 것만
+  const ISSENT = /\b(?:is|are|was|has|have|this|she|he|they|her|his|wears?|wearing|stands?|sits?|holds?|features?|shows?|depicts?|gazes?|looks?|smiles?|fills?|creates?|creating|frames?|glows?|the|with)\b/i;
+  function sentences(s, end) {
+    const out = [];
+    let at = 0;
+    for (const line of s.slice(0, end).split('\n')) {
+      if (!/::|\|/.test(line)) {
+        // 줄임말 · 소수점 · 따옴표 안의 마침표에서는 안 자름
+        const flat = line.replace(/\b(?:Mr|Mrs|Ms|Dr|St|vs|etc|e\.g|i\.e)\./gi, (x) => x.replace(/\./g, '_')).replace(/\d\.\d/g, (x) => x.replace('.', '_')).replace(/["“][^"”]*["”]/g, (x) => x.replace(/[.!?]/g, '_'));
+        const re1 = /[^.!?]+[.!?]+(?=\s|$)/g;
+        for (let m; (m = re1.exec(flat));) {
+          const lead = m[0].match(/^\s*(?:[-*•] |\d+[.)] )?(?:\*\*[^*]{2,24}\*\*:? ?)?/)[0].length, from = at + m.index + lead, to = at + m.index + m[0].length, text = s.slice(from, to);
+          if (/["“”⟦⟧{}[\]%*]/.test(text) || /[^\x00-\x7f‘’–—]/.test(text)) continue;
+          if (text.length < 700 && text.split(/\s+/).length >= (/^(?:she|he|they|her|his|their)\b/i.test(text) ? 4 : 5) && ISSENT.test(text) && /[a-z]{2}[.!?]+$/i.test(text)) out.push([from, to, text]);
+        }
+      }
+      at += line.length + 1;
+    }
+    return out;
+  }
+
   /* ---------- 분위기만 말하는 표현 ---------- */
-  const MOOD = /\b(beauty|elegance|charm|aura|presence|purity|sanctity|grace|divinity|allure|femininity|majesty|perfection)$/;
-  const REAL = /\b(dark|evil|black|sleeping|american|sign|reads?|magic|energy|cloth|a|an|the)\b/; // 실제로 그려지는 것일 수 있음
-  const MOOD2 = /^(?:breathtakingly|unnaturally|incredibly|absolutely|stunningly|impossibly)\b.*\b(?:beautiful|perfect|gorgeous|features)$|^(?:(?:very|extremely|stunningly|breathtakingly|incredibly) )?(?:gorgeous|beautiful|perfect|pretty) face$/;
+  // 끝 낱말이 이것이면 '무엇'이 아니라 '느낌'
+  const MOOD = /\b(beauty|elegance|charm|aura|presence|purity|sanctity|grace|divinity|allure|femininity|majesty|perfection|aesthetics?|atmosphere|ambiance|ambience|vibes?|mood|essence|feeling|impression|serenity|tranquility|mystique|demeanor|personality|harmony|proportions|contours|existence|sophistication|refinement|innocence|nostalgia|melancholy|depth|realism|storytelling|narrative|symbolism)$/;
+  const REAL = /\b(foggy|misty|smoky|hazy|dusty|rainy|snowy|stormy|summer|winter|autumn|spring|night|moonlit|sunset|sunrise|christmas|halloween|festive|warm|cold|cool|underwater|evil|black|sleeping|american|sign|reads?|magic|energy|cloth|field|a|an|the)\b/; // 실제로 그려지는 것일 수 있음 (black aura · depth of field)
+  // 화풍 · 시대 · 재료 이름이 든 것은 그림체를 정하는 말이므로 둠 (cyberpunk aesthetic · 90s anime aesthetic)
+  const STYLE = /\b(?:gothic|goth|cyberpunk|steampunk|solarpunk|vaporwave|synthwave|y2k|retro|vintage|anime|manga|comic|noir|horror|fantasy|sci-fi|punk|kawaii|pastel|deco|nouveau|baroque|rococo|victorian|medieval|pixel|watercolou?r|sketch|film|cinematic|minimalist|monochrome|surreal|surrealism|grunge|lolita|academia|cottagecore|street|sports?|\d+s|\d{4}s?|dark|dim)\b/;
+  const MOOD2 = /^(?:breathtakingly|unnaturally|incredibly|absolutely|stunningly|impossibly)\b.*\b(?:beautiful|perfect|gorgeous|features)$/;
+  const FACE = /^(?:(?:very|extremely|stunningly|breathtakingly|incredibly) )?(?:gorgeous|beautiful|perfect|pretty) face$/;
+  // 사이 · 관계를 설명하는 말 · 윤곽이 온전하다는 말
+  const RELATION = /^(?:[a-z-]+ ){0,2}(?:separation|relationship|connection|harmony|balance|transition|interplay|tension|distinction) (?:between|with|of)\b|^(?:intact|clean|clear|balanced|recognizable|well-defined|elegant|refined|harmonious) (?:[a-z-]+ )?silhouette$/;
+  // 빼도 그릴 것이 안 바뀌는 꾸밈말
+  const HOLLOW = new Set('breathtaking breathtakingly stunning stunningly gorgeous ethereal otherworldly mesmerizing captivating enchanting alluring exquisite exquisitely independent extradimensional infinite infinitely timeless transcendent transcendental sublime flawless flawlessly perfect perfectly unnaturally seamlessly intact impossibly incredibly elegant elegantly graceful gracefully beautifully subtly organically refined sophisticated enigmatic mysterious melancholic nostalgic majestic pristine harmonious harmoniously balanced precise precisely stable profound soulful poetic lyrical emotional evocative immersive captivatingly hauntingly remarkably exceptionally extraordinarily absolute absolutely truly deeply spatial conceptual symbolic distinct distinctly unique'.split(' '));
+  const ONLYFEEL = new Set('beautiful elegance beauty serene tranquil dreamy dreamlike feminine masculine fluid organic spatial depth quality conceptual surreal abstract and yet very so quietly compassionate authoritative intelligent'.split(' '));
+  // 낱말 하나 · 둘짜리는 태그일 수 있어서(absolute territory · sacred tree) 확실한 꾸밈말만
+  const PLAINFEEL = new Set('breathtaking stunning gorgeous ethereal otherworldly mesmerizing captivating enchanting alluring exquisite elegant graceful refined flawless melancholic nostalgic enigmatic majestic sophisticated'.split(' '));
+  const hollow = (w) => HOLLOW.has(w);
+  // 모든 낱말이 느낌말이면 통째로 뺄 것
+  const allFeel = (it) => (it.words.length > 1 || PLAINFEEL.has(it.key)) && it.words.every((w) => hollow(w) || ONLYFEEL.has(w)) && it.words.some((w) => hollow(w) || w === 'beautiful' || w === 'dreamy');
+  // 꾸밈말만 떼어 낸 글. 뗄 게 없거나 남는 게 없으면 ''
+  function trimHollow(it) {
+    if (it.words.length < 2 || (it.words.length === 2 && !PLAINFEEL.has(it.words[0])) || /^balanced on\b/.test(it.key)) return '';
+    const left = it.text.split(/\s+/).filter((w) => !hollow(w.toLowerCase().replace(/[^a-z-]/g, '')));
+    if (!left.length || left.length === it.text.split(/\s+/).length) return '';
+    const t = left.join(' ').replace(/^(?:and|yet|but) /i, '').replace(/ (?:and|yet|but)$/i, '').replace(/\b(and|yet|but) (?:and|yet|but)\b/gi, '$1');
+    return / and | yet | but /i.test(it.text) && it.text.split(/\s+/).length - left.length > 0 && /^(?:of|in|on|with|from)\b/i.test(t) ? '' : t;
+  }
 
   /* ---------- 하나로 묶기 ---------- */
   // 끝 낱말이 같은 옷 · 소품 · 귀 · 꼬리: 'black boots, leather boots, high boots' → 'black leather high boots'
@@ -211,6 +343,15 @@
     const blanks = (P.src.slice(0, P.end).replace(/\s+$/, '').match(/\n[ \t]*(?=\n)/g) || []).length;
     if (blanks) add({ kind: 'blank', on: false, why: '빈 줄은 NovelAI 에 줄바꿈 두 번(\\n\\n)으로 들어가요. 보기 좋게 나눠 둔 거면 그대로 둬도 괜찮아요', title: `빈 줄 ${blanks}개 없애기`, n: blanks });
 
+    // 문장으로 쓴 것
+    const multi = P.sents.length > 0 && isMulti(P.src);
+    for (const [a, b, text] of P.sents) {
+      const t = prose(text, multi);
+      if (t.length >= text.length - 1) continue; // 마침표만 빠진 것은 줄인 게 아님
+      const cutw = t ? '' : '분위기만 말하는 문장이라 무엇을 그릴지는 안 나와 있어요. ';
+      add({ kind: 'sentence', on: false, title: t ? '문장 → 짧은 표현' : '분위기만 말하는 문장 빼기', why: t ? 'V5 는 문장도 알아들어요. 다만 주어 · 머리말 · 분위기 꼬리말은 토큰만 쓰는 편이라, 그릴 것만 남겨요. 문장이 알려 주던 관계가 빠지지 않았는지 보고 고르세요' : cutw + '효과가 없다고 확인된 건 아니니, 같은 시드로 비교해 보세요', from: [text], to: t, span: [a, b, t] });
+    }
+
     // 2) 숫자 없는 ::태그:: → 강조가 안 걸림
     if (P.stray.length) {
       const near = P.items.filter((it) => !it.g && P.stray.some(([a, b]) => it.from - b >= 0 && it.from - b < 3) && P.stray.some(([a]) => a - it.to >= 0 && a - it.to < 3));
@@ -220,8 +361,15 @@
     // 3) 똑같은 태그
     for (let sg = 0; sg < P.segs; sg++) { // '|' 로 나눈 캐릭터는 서로 다른 사람 → 태그가 같아도 겹친 게 아님
     const S = P.items.filter((it) => it.seg === sg), pos = S.filter((it) => it.w > 0);
+    // 그릴 수 없는 말: 느낌 · 개념 · 관계만 말하는 표현 (정리에서 가장 먼저 볼 것)
+    const calm = (it) => free(it) && !it.raw && it.w > 0 && !STYLE.test(it.key) && !/^(?:aesthetic|displeasing|very aesthetic)$/.test(it.key);
+    const mood = S.filter((it) => calm(it) && ((it.words.length >= 2 && !REAL.test(it.key) && !COMBO.test(it.key) && !HASCOLOR.test(it.key) && (MOOD.test(it.key) || MOOD2.test(it.key))) || RELATION.test(it.key) || allFeel(it)));
+    if (mood.length) { claim(mood); add({ kind: 'mood', on: true, title: `그릴 수 없는 말 ${mood.length}개 빼기`, why: '느낌이나 개념만 말해서, 화면에 무엇을 그릴지는 안 나와 있어요. 토큰을 쓰고 다른 태그를 흐리게 할 수 있어요. 원하는 분위기가 있으면 빛 · 색 · 표정처럼 보이는 말로 바꿔 적는 게 확실해요', from: mood.map(show), to: '', remove: mood.map((x) => x.i) }); }
+    const face = S.filter((it) => calm(it) && FACE.test(it.key));
+    if (face.length) { claim(face); add({ kind: 'mood', on: false, title: '예쁜 얼굴이라는 말 빼기', why: '어떻게 예쁜지는 안 나와 있어요. 다만 얼굴 그림체에 영향이 있을 수도 있으니, 같은 시드로 비교해 보고 정하세요', from: face.map(show), to: '', remove: face.map((x) => x.i) }); }
+
     const same = new Map();
-    for (const it of S) { if (it.lock) continue; const k = (it.w > 0 ? '+' : '-') + it.key; if (it.key) same.set(k, (same.get(k) || []).concat(it)); }
+    for (const it of S) { if (it.lock || !free(it)) continue; const k = (it.w > 0 ? '+' : '-') + it.key; if (it.key) same.set(k, (same.get(k) || []).concat(it)); }
     for (const its of same.values()) {
       if (its.length < 2) continue;
       const keep = best(its), rm = its.filter((x) => x !== keep);
@@ -304,7 +452,7 @@
     // 5) 더 자세한 표현 안에 이미 들어 있는 태그 ('pink hair' ⊂ 'pink hair with blue streaks')
     for (const it of plain) {
       if (!free(it) || (it.words.length < 2 && !NOUN.test(it.key))) continue;
-      const host = plain.find((o) => o !== it && free(o) && o.words.length > it.words.length && (o.key.endsWith(' ' + it.key) || [' with ', ' mixed ', ' over ', ' under ', ' on ', ' in ', ' at ', ' around '].some((w) => ` ${o.key}`.includes(` ${it.key}${w}`)) || (it.words.length > 1 && !/ and /.test(o.key) && o.words[o.words.length - 1] === it.words[it.words.length - 1] && it.words.every((w) => o.words.includes(w)) && o.words.some((w) => !it.words.includes(w) && !/^(?:the|a|an|her|his)$/.test(w)))));
+      const host = plain.find((o) => o !== it && free(o) && o.words.length > it.words.length && (o.key.endsWith(' ' + it.key) || [' with ', ' mixed ', ' over ', ' under ', ' on ', ' in ', ' at ', ' around '].some((w) => ` ${o.key}`.includes(` ${it.key}${w}`)) || (it.words.length > 1 && (/^(?:hair|eyes|skin|bangs|eyelashes|lips)$/.test(it.words[it.words.length - 1]) || NOUN.test(it.words[it.words.length - 1])) && !/ and /.test(o.key) && o.words[o.words.length - 1] === it.words[it.words.length - 1] && it.words.every((w) => o.words.includes(w)) && o.words.some((w) => !it.words.includes(w) && !/^(?:the|a|an|her|his)$/.test(w)))));
       if (!host) continue;
       claim([it, host]);
       add({ kind: 'inside', on: false, why: '아래 긴 표현에 같은 말이 이미 들어 있어요. 일부러 한 번 더 강조한 거면 끄고 두세요', title: '더 자세한 표현에 이미 들어 있음', from: [show(it)], to: show(host), remove: [it.i] });
@@ -355,10 +503,14 @@
       add({ kind: 'like', on: false, why: `겹치는 말: ${like[0].words.filter((w) => cs.get(like[0]).has(stem(w)) && like.every((o) => cs.get(o).has(stem(w)))).join(', ') || '여럿'}\n가중치가 센 쪽을 남겨요. 서로 다른 장식이면 끄고 두세요`, title: `비슷한 말 ${like.length}개 → 하나만`, from: like.map(show), to: show(keep), remove: like.filter((x) => x !== keep).map((x) => x.i) });
     }
 
-    // 8) 분위기만 말하는 표현
-    const mood = plain.filter((it) => free(it) && it.words.length >= 2 && !REAL.test(it.key) && !COMBO.test(it.key) && !HASCOLOR.test(it.key) && (MOOD.test(it.key) || MOOD2.test(it.key)));
-    if (mood.length) { claim(mood); add({ kind: 'mood', on: false, why: '무엇을 그릴지 알려 주지 않는 말이라 효과가 약할 수 있어요. 효과가 없다고 확인된 건 아니니, 같은 시드로 빼기 전과 비교해 보세요', title: `분위기만 말하는 표현 ${mood.length}개 빼기`, from: mood.map(show), to: '', remove: mood.map((x) => x.i) }); }
+    // (분위기만 말하는 표현은 맨 앞에서 먼저 찾음)
 
+    // 남은 표현에서 뜻 없는 꾸밈말만 떼기: 'independent extradimensional cosmic void' → 'cosmic void'
+    const cutw = S.filter((it) => calm(it)).map((it) => [it, trimHollow(it)]).filter(([, t]) => t);
+    if (cutw.length) {
+      claim(cutw.map(([it]) => it));
+      add({ kind: 'trim', on: true, title: `뜻 없는 꾸밈말 떼기 ${cutw.length}곳`, why: '있으나 없으나 그릴 것이 같은 꾸밈말이에요. 남은 말은 그대로예요', pairs: cutw.map(([it, t]) => [it.text, t]), replace: Object.fromEntries(cutw.map(([it, t]) => [it.i, t])) });
+    }
     }
 
     // 9) 센 가중치가 너무 많음 → 순서는 지키면서 1.1 ~ 1.5 로
@@ -368,13 +520,16 @@
     if (P.glued.length) add({ kind: 'glued', on: false, title: '숫자로 끝나는 이름 뒤에 띄어쓰기 넣기', why: "as109:: 처럼 붙여 쓰면 109:: 가 가중치로 읽힐 수 있어요. 한 칸 띄우면 헷갈리지 않아요", from: P.glued.map((i) => P.src.slice(0, i).split(/[,\n]|::/).pop().trim() + '::'), to: P.glued.map((i) => P.src.slice(0, i).split(/[,\n]|::/).pop().trim() + ' ::').join(', '), glued: true });
     if (strong.length >= 4) {
       const lo = Math.min(...strong.map((g) => g.w)), hi = Math.max(...strong.map((g) => g.w)), weight = {};
-      for (const g of strong) weight[g.id] = hi === lo ? 1.3 : Math.round((1.1 + 0.4 * (g.w - lo) / (hi - lo)) * 10) / 10;
-      add({ kind: 'weight', on: false, why: '여러 개를 다 세게 하면 뭐가 중요한지 흐려져요. 센 순서는 지키면서 1.1 ~ 1.5 로 낮춰요. 꼭 나와야 하는 것만 나중에 다시 올려 보세요', title: `1.5 넘는 가중치 ${strong.length}개 낮추기`, from: [`${lo} ~ ${hi}`], to: hi === lo ? '1.3' : '1.1 ~ 1.5', weight });
+      // 1 보다 큰 것은 모두 같은 비율로 줄임 (센 것만 줄이면 원래 약하던 1.5 가 1.6 이던 것보다 세지는 역전이 생김)
+      const down = (w) => Math.round((1 + (w - 1) * 0.5 / (hi - 1)) * 20) / 20;
+      for (const g of P.groups) if (g.w > 1) weight[g.id] = down(g.w);
+      add({ kind: 'weight', on: false, why: '여러 개를 다 세게 하면 뭐가 중요한지 흐려져요. 센 순서는 그대로 두고, 가장 센 것이 1.5 가 되게 모두 같은 비율로 낮춰요. 꼭 나와야 하는 것만 나중에 다시 올려 보세요', title: `1.5 넘는 가중치 ${strong.length}개 낮추기`, from: [hi === lo ? `${hi}` : `${lo} ~ ${hi}`], to: hi === lo ? '1.5' : `${down(lo)} ~ 1.5`, weight });
     }
     const notes = [];
     for (let sg = 0; sg < P.segs; sg++) {
-      const S = P.items.filter((it) => it.seg === sg && it.w > 0 && !gone.has(it.i));
+      const removed = new Set(out.flatMap((o) => o.remove)), S = P.items.filter((it) => it.seg === sg && it.w > 0 && !removed.has(it.i));
       for (const [a, b] of CLASH) { const x = S.find((it) => a.test(it.key)), y = S.find((it) => b.test(it.key)); if (x && y && x !== y) notes.push({ from: [x.text, y.text] }); }
+      for (const it of S) { const m = it.key.match(/\b(?:no visible|absence of|devoid of|without any|lack of) ([a-z -]{3,30})$/); if (m && !it.lock) notes.push({ kind: 'neg', from: [it.text], word: m[1].trim() }); }
       for (const it of S) { const m = it.key.match(/^no (.+)$/), y = m && S.find((o) => o.key === m[1]); if (y) notes.push({ from: [it.text, y.text] }); }
     }
     return { list: out, notes, unclosed: P.unclosed, groups: P.groups.length, strong: strong.length, chars: P.src.length };
@@ -389,6 +544,7 @@
     for (const o of picked) {
       o.remove.forEach((i) => rm.add(i));
       Object.assign(rep, o.replace); Object.assign(wt, o.weight);
+      if (o.span) { const [a, b, t] = o.span, m = P.src.slice(b).match(/^[ \t]*/)[0].length; ed.push([a, b + m, t ? t + (/^[ \t]*\S/.test(P.src.slice(b).split('\n')[0]) ? ', ' : P.src.slice(b).trim() ? ',' : '') : MARK]); }
       if (o.stray) stray = true;
       if (o.glued) for (const i of P.glued) ed.push([i, i, ' ']);
       if (o.kind === 'comma') comma = true;
@@ -438,5 +594,25 @@
   const fixCommas = (s) => outside(s, (t) => t.replace(/[ \t]+/g, ' ').replace(/ +(?=\n|$)/g, '').replace(/ +,/g, ',').replace(/,(?: ?,)+/g, ',').replace(/,(?=[^\s,])/g, ', ').replace(/(^|\n)[ ,]+(?=\S)/g, '$1'));
   const noBlank = (s) => outside(s, (t) => t.replace(/\n(?:[ \t]*\n)+/g, '\n'));
 
-  globalThis.__nfTidy = { parse, analyze, apply };
+  // 프롬프트 하나에 든 태그들 (가중치 · 중괄호를 뺀 알맹이, 한 번씩만). 문장 · 청크 · 너무 긴 표현은 뺌
+  function tagsOf(text) {
+    const P = parse(text), out = new Set();
+    for (const it of P.items) {
+      if (P.sents.some(([a, b]) => it.from < b && it.to > a)) continue;
+      const k = norm(it.text.replace(/^[{\[]+|[}\]]+$/g, '')).replace(/^artist ?: ?/, 'artist:');
+      if (k && k.length <= 60 && k.split(' ').length <= 7 && !/["⟦⟧%|<>]|::/.test(k) && /[a-z\u3131-\ud7a3\u3040-\u30ff]/.test(k)) out.add(k);
+    }
+    return out;
+  }
+  // 여러 그림에서 많이 쓴 순서로. metas: [{ prompt, chars, neg, charNegs, count }]
+  function countTags(metas) {
+    const pos = new Map(), neg = new Map();
+    const add = (map, texts, n) => { const once = new Set(); for (const t of texts) if (t) for (const k of tagsOf(t)) once.add(k); for (const k of once) map.set(k, (map.get(k) || 0) + n); };
+    for (const m of metas) { add(pos, [m.prompt, ...(m.chars || [])], m.count || 1); add(neg, [m.neg, ...(m.charNegs || [])], m.count || 1); }
+    const top = (m) => [...m].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+    const all = top(pos), art = (x) => /^artist:/.test(x[0]);
+    return { tag: all.filter((x) => !art(x)).slice(0, 600), artist: all.filter(art).slice(0, 300), neg: top(neg).slice(0, 300) };
+  }
+
+  globalThis.__nfTidy = { parse, analyze, apply, tagsOf, countTags };
 })();

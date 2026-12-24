@@ -270,6 +270,11 @@ details[open] > summary::before { content: "▾ "; }
 .tile .ck svg { width: 13px; height: 13px; stroke-width: 3; }
 .tile:hover .ck, .gridx.selecting .ck, .tile.picked .ck { opacity: 1; }
 .tile.picked .ck { background: var(--acc); border-color: var(--acc); color: var(--on); }
+.tile .star { all: unset; position: absolute; z-index: 3; top: 12px; left: 40px; width: 24px; height: 24px; border-radius: 50%; background: var(--sheet-a); display: grid; place-items: center; color: var(--mut); cursor: pointer; opacity: 0; transition: opacity .12s; }
+.tile .star svg { width: 14px; height: 14px; }
+.tile:hover .star, .tile .star:focus-visible, .tile .star.on { opacity: 1; }
+.tile .star.on, .tile .star:hover, .lb .ih .ib.on { color: var(--acc); }
+@media (hover: none) { .tile .star { opacity: 1; } }
 .tile .ov { position: absolute; left: 0; right: 0; bottom: 0; top: 0; pointer-events: none; display: flex; flex-direction: column; justify-content: flex-end; }
 .tile .ov .p { margin: 0 7px; padding: 7px 8px; background: var(--sheet-a); font-size: 11px; color: var(--fg); font-family: var(--mono); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; opacity: 0; transition: opacity .15s; }
 .tile .ov .p:empty { display: none; }

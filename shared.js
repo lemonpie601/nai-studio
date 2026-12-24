@@ -51,7 +51,9 @@ export const FMT_LABEL = { original: '원래 형식', jpeg: 'JPG', png: 'PNG', w
 /* ------------------------------------------------------------------ *
  * 백업 — 확장을 지우거나 다른 컴퓨터로 옮겨도 되살릴 수 있게 (노션 · 드라이브 로그인 정보는 넣지 않음)
  * ------------------------------------------------------------------ */
-export const BACKUP_KEYS = ['history', 'dict', 'snippets', 'settings', 'charLib', 'chunkStore', 'chunkSubs'];
+export const BACKUP_KEYS = ['history', 'dict', 'snippets', 'settings', 'charLib', 'chunkStore', 'chunkSubs', 'imgFavs'];
+// 그림 즐겨찾기: 이름|크기 로 기억 → 폴더를 옮겨도 그대로. { 'a.png|12345': 찍은 때 }
+export const favKey = (f) => `${f.name}|${f.size}`;
 export function mergeCharLib(local, file) {
   const out = Object.assign({}, file);
   const byId = (arr) => new Map((arr || []).filter((x) => x && x.id).map((x) => [x.id, x]));
@@ -67,6 +69,7 @@ export function mergeCharLib(local, file) {
 export function mergeBackup(cur, j) {
   const out = {}, ids = (a, b) => { const m = new Map((b || []).filter((x) => x && x.id).map((x) => [x.id, x])); (a || []).forEach((x) => { if (x && x.id) m.set(x.id, x); }); return [...m.values()]; };
   if (j.dict) out.dict = Object.assign({}, cur.dict, j.dict);
+  if (j.imgFavs) out.imgFavs = Object.assign({}, j.imgFavs, cur.imgFavs);
   if (j.snippets) out.snippets = Object.assign({}, cur.snippets, j.snippets);
   if (j.charLib && Array.isArray(j.charLib.chars)) {
     out.charLib = cur.charLib && (cur.charLib.chars || []).length ? mergeCharLib(cur.charLib, j.charLib) : j.charLib;
