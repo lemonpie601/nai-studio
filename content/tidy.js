@@ -265,9 +265,31 @@
   }
 
   /* ---------- 분위기만 말하는 표현 ---------- */
-  const MOOD = /\b(beauty|elegance|charm|aura|presence|purity|sanctity|grace|divinity|allure|femininity|majesty|perfection)$/;
-  const REAL = /\b(dark|evil|black|sleeping|american|sign|reads?|magic|energy|cloth|a|an|the)\b/; // 실제로 그려지는 것일 수 있음
-  const MOOD2 = /^(?:breathtakingly|unnaturally|incredibly|absolutely|stunningly|impossibly)\b.*\b(?:beautiful|perfect|gorgeous|features)$|^(?:(?:very|extremely|stunningly|breathtakingly|incredibly) )?(?:gorgeous|beautiful|perfect|pretty) face$/;
+  // 끝 낱말이 이것이면 '무엇'이 아니라 '느낌'
+  const MOOD = /\b(beauty|elegance|charm|aura|presence|purity|sanctity|grace|divinity|allure|femininity|majesty|perfection|aesthetics?|atmosphere|ambiance|ambience|vibes?|mood|essence|feeling|impression|serenity|tranquility|mystique|demeanor|personality|harmony|proportions|contours|existence|sophistication|refinement|innocence|nostalgia|melancholy|depth|realism|storytelling|narrative|symbolism)$/;
+  const REAL = /\b(foggy|misty|smoky|hazy|dusty|rainy|snowy|stormy|summer|winter|autumn|spring|night|moonlit|sunset|sunrise|christmas|halloween|festive|warm|cold|cool|underwater|evil|black|sleeping|american|sign|reads?|magic|energy|cloth|field|a|an|the)\b/; // 실제로 그려지는 것일 수 있음 (black aura · depth of field)
+  // 화풍 · 시대 · 재료 이름이 든 것은 그림체를 정하는 말이므로 둠 (cyberpunk aesthetic · 90s anime aesthetic)
+  const STYLE = /\b(?:gothic|goth|cyberpunk|steampunk|solarpunk|vaporwave|synthwave|y2k|retro|vintage|anime|manga|comic|noir|horror|fantasy|sci-fi|punk|kawaii|pastel|deco|nouveau|baroque|rococo|victorian|medieval|pixel|watercolou?r|sketch|film|cinematic|minimalist|monochrome|surreal|surrealism|grunge|lolita|academia|cottagecore|street|sports?|\d+s|\d{4}s?|dark|dim)\b/;
+  const MOOD2 = /^(?:breathtakingly|unnaturally|incredibly|absolutely|stunningly|impossibly)\b.*\b(?:beautiful|perfect|gorgeous|features)$/;
+  const FACE = /^(?:(?:very|extremely|stunningly|breathtakingly|incredibly) )?(?:gorgeous|beautiful|perfect|pretty) face$/;
+  // 사이 · 관계를 설명하는 말 · 윤곽이 온전하다는 말
+  const RELATION = /^(?:[a-z-]+ ){0,2}(?:separation|relationship|connection|harmony|balance|transition|interplay|tension|distinction) (?:between|with|of)\b|^(?:intact|clean|clear|balanced|recognizable|well-defined|elegant|refined|harmonious) (?:[a-z-]+ )?silhouette$/;
+  // 빼도 그릴 것이 안 바뀌는 꾸밈말
+  const HOLLOW = new Set('breathtaking breathtakingly stunning stunningly gorgeous ethereal otherworldly mesmerizing captivating enchanting alluring exquisite exquisitely independent extradimensional infinite infinitely timeless transcendent transcendental sublime flawless flawlessly perfect perfectly unnaturally seamlessly intact impossibly incredibly elegant elegantly graceful gracefully beautifully subtly organically refined sophisticated enigmatic mysterious melancholic nostalgic majestic pristine harmonious harmoniously balanced precise precisely stable profound soulful poetic lyrical emotional evocative immersive captivatingly hauntingly remarkably exceptionally extraordinarily absolute absolutely truly deeply spatial conceptual symbolic distinct distinctly unique'.split(' '));
+  const ONLYFEEL = new Set('beautiful elegance beauty serene tranquil dreamy dreamlike feminine masculine fluid organic spatial depth quality conceptual surreal abstract and yet very so quietly compassionate authoritative intelligent'.split(' '));
+  // 낱말 하나 · 둘짜리는 태그일 수 있어서(absolute territory · sacred tree) 확실한 꾸밈말만
+  const PLAINFEEL = new Set('breathtaking stunning gorgeous ethereal otherworldly mesmerizing captivating enchanting alluring exquisite elegant graceful refined flawless melancholic nostalgic enigmatic majestic sophisticated'.split(' '));
+  const hollow = (w) => HOLLOW.has(w);
+  // 모든 낱말이 느낌말이면 통째로 뺄 것
+  const allFeel = (it) => (it.words.length > 1 || PLAINFEEL.has(it.key)) && it.words.every((w) => hollow(w) || ONLYFEEL.has(w)) && it.words.some((w) => hollow(w) || w === 'beautiful' || w === 'dreamy');
+  // 꾸밈말만 떼어 낸 글. 뗄 게 없거나 남는 게 없으면 ''
+  function trimHollow(it) {
+    if (it.words.length < 2 || (it.words.length === 2 && !PLAINFEEL.has(it.words[0])) || /^balanced on\b/.test(it.key)) return '';
+    const left = it.text.split(/\s+/).filter((w) => !hollow(w.toLowerCase().replace(/[^a-z-]/g, '')));
+    if (!left.length || left.length === it.text.split(/\s+/).length) return '';
+    const t = left.join(' ').replace(/^(?:and|yet|but) /i, '').replace(/ (?:and|yet|but)$/i, '').replace(/\b(and|yet|but) (?:and|yet|but)\b/gi, '$1');
+    return / and | yet | but /i.test(it.text) && it.text.split(/\s+/).length - left.length > 0 && /^(?:of|in|on|with|from)\b/i.test(t) ? '' : t;
+  }
 
   /* ---------- 하나로 묶기 ---------- */
   // 끝 낱말이 같은 옷 · 소품 · 귀 · 꼬리: 'black boots, leather boots, high boots' → 'black leather high boots'
@@ -339,8 +361,15 @@
     // 3) 똑같은 태그
     for (let sg = 0; sg < P.segs; sg++) { // '|' 로 나눈 캐릭터는 서로 다른 사람 → 태그가 같아도 겹친 게 아님
     const S = P.items.filter((it) => it.seg === sg), pos = S.filter((it) => it.w > 0);
+    // 그릴 수 없는 말: 느낌 · 개념 · 관계만 말하는 표현 (정리에서 가장 먼저 볼 것)
+    const calm = (it) => free(it) && !it.raw && it.w > 0 && !STYLE.test(it.key) && !/^(?:aesthetic|displeasing|very aesthetic)$/.test(it.key);
+    const mood = S.filter((it) => calm(it) && ((it.words.length >= 2 && !REAL.test(it.key) && !COMBO.test(it.key) && !HASCOLOR.test(it.key) && (MOOD.test(it.key) || MOOD2.test(it.key))) || RELATION.test(it.key) || allFeel(it)));
+    if (mood.length) { claim(mood); add({ kind: 'mood', on: true, title: `그릴 수 없는 말 ${mood.length}개 빼기`, why: '느낌이나 개념만 말해서, 화면에 무엇을 그릴지는 안 나와 있어요. 토큰을 쓰고 다른 태그를 흐리게 할 수 있어요. 원하는 분위기가 있으면 빛 · 색 · 표정처럼 보이는 말로 바꿔 적는 게 확실해요', from: mood.map(show), to: '', remove: mood.map((x) => x.i) }); }
+    const face = S.filter((it) => calm(it) && FACE.test(it.key));
+    if (face.length) { claim(face); add({ kind: 'mood', on: false, title: '예쁜 얼굴이라는 말 빼기', why: '어떻게 예쁜지는 안 나와 있어요. 다만 얼굴 그림체에 영향이 있을 수도 있으니, 같은 시드로 비교해 보고 정하세요', from: face.map(show), to: '', remove: face.map((x) => x.i) }); }
+
     const same = new Map();
-    for (const it of S) { if (it.lock) continue; const k = (it.w > 0 ? '+' : '-') + it.key; if (it.key) same.set(k, (same.get(k) || []).concat(it)); }
+    for (const it of S) { if (it.lock || !free(it)) continue; const k = (it.w > 0 ? '+' : '-') + it.key; if (it.key) same.set(k, (same.get(k) || []).concat(it)); }
     for (const its of same.values()) {
       if (its.length < 2) continue;
       const keep = best(its), rm = its.filter((x) => x !== keep);
@@ -474,10 +503,14 @@
       add({ kind: 'like', on: false, why: `겹치는 말: ${like[0].words.filter((w) => cs.get(like[0]).has(stem(w)) && like.every((o) => cs.get(o).has(stem(w)))).join(', ') || '여럿'}\n가중치가 센 쪽을 남겨요. 서로 다른 장식이면 끄고 두세요`, title: `비슷한 말 ${like.length}개 → 하나만`, from: like.map(show), to: show(keep), remove: like.filter((x) => x !== keep).map((x) => x.i) });
     }
 
-    // 8) 분위기만 말하는 표현
-    const mood = plain.filter((it) => free(it) && it.words.length >= 2 && !REAL.test(it.key) && !COMBO.test(it.key) && !HASCOLOR.test(it.key) && (MOOD.test(it.key) || MOOD2.test(it.key)));
-    if (mood.length) { claim(mood); add({ kind: 'mood', on: false, why: '무엇을 그릴지 알려 주지 않는 말이라 효과가 약할 수 있어요. 효과가 없다고 확인된 건 아니니, 같은 시드로 빼기 전과 비교해 보세요', title: `분위기만 말하는 표현 ${mood.length}개 빼기`, from: mood.map(show), to: '', remove: mood.map((x) => x.i) }); }
+    // (분위기만 말하는 표현은 맨 앞에서 먼저 찾음)
 
+    // 남은 표현에서 뜻 없는 꾸밈말만 떼기: 'independent extradimensional cosmic void' → 'cosmic void'
+    const cutw = S.filter((it) => calm(it)).map((it) => [it, trimHollow(it)]).filter(([, t]) => t);
+    if (cutw.length) {
+      claim(cutw.map(([it]) => it));
+      add({ kind: 'trim', on: true, title: `뜻 없는 꾸밈말 떼기 ${cutw.length}곳`, why: '있으나 없으나 그릴 것이 같은 꾸밈말이에요. 남은 말은 그대로예요', pairs: cutw.map(([it, t]) => [it.text, t]), replace: Object.fromEntries(cutw.map(([it, t]) => [it.i, t])) });
+    }
     }
 
     // 9) 센 가중치가 너무 많음 → 순서는 지키면서 1.1 ~ 1.5 로
@@ -494,8 +527,9 @@
     }
     const notes = [];
     for (let sg = 0; sg < P.segs; sg++) {
-      const S = P.items.filter((it) => it.seg === sg && it.w > 0 && !gone.has(it.i));
+      const removed = new Set(out.flatMap((o) => o.remove)), S = P.items.filter((it) => it.seg === sg && it.w > 0 && !removed.has(it.i));
       for (const [a, b] of CLASH) { const x = S.find((it) => a.test(it.key)), y = S.find((it) => b.test(it.key)); if (x && y && x !== y) notes.push({ from: [x.text, y.text] }); }
+      for (const it of S) { const m = it.key.match(/\b(?:no visible|absence of|devoid of|without any|lack of) ([a-z -]{3,30})$/); if (m && !it.lock) notes.push({ kind: 'neg', from: [it.text], word: m[1].trim() }); }
       for (const it of S) { const m = it.key.match(/^no (.+)$/), y = m && S.find((o) => o.key === m[1]); if (y) notes.push({ from: [it.text, y.text] }); }
     }
     return { list: out, notes, unclosed: P.unclosed, groups: P.groups.length, strong: strong.length, chars: P.src.length };
