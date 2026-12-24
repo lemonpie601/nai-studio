@@ -5662,6 +5662,7 @@ button:hover i{opacity:.6}button i:hover{opacity:1!important;background:rgba(255
     v.className = 'viewer savesheet';
     v.innerHTML = `<div class="vh"><span class="grow nm">골라서 저장</span><button class="ib" data-s="close" title="닫기 (Esc)">${icon('x')}</button></div><div class="vb"><div class="empty">불러오는 중…</div></div>`;
     pnl.appendChild(v);
+    setupDrag(pnl, 'pos', null, v.querySelector('.vh'));
     const closeSheet = () => { v.remove(); if (autoOpened && UI.open) togglePanel(false); };
     let mode = S.saveMode === 'convert' ? 'convert' : 'original';
     // 폴더 목록 스캔을 기다리지 않고 저장 이름 · 규칙을 즉시 받아 창을 바로 띄움
@@ -6096,7 +6097,7 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
 .dchip svg{width:12px;height:12px;color:var(--dim)}
 .dchip .c{font-family:var(--mono);font-size:10.5px;color:var(--dim)}
 .viewer{position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;background:var(--panel)}
-.viewer .vh{display:flex;align-items:center;gap:6px;padding:10px 8px 8px 14px;border-bottom:1.5px solid var(--line2)}
+.viewer .vh{cursor:move;user-select:none;touch-action:none;display:flex;align-items:center;gap:6px;padding:10px 8px 8px 14px;border-bottom:1.5px solid var(--line2)}
 .viewer .nm{color:var(--c-title);font-family:var(--serif);font-weight:700;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .viewer .vb{flex:1;overflow-y:auto;padding:12px 14px 16px}
 .viewer .vimg{display:block;width:100%;background:var(--sheet);padding:6px 6px 18px;box-shadow:0 1px 3px rgba(60,40,10,.25)}
@@ -6752,6 +6753,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
           ${A.unclosed ? '<div class="cnt">닫는 :: 가 없는 가중치가 있어요. 그 뒤의 태그까지 모두 강조돼요.</div>' : ''}
           ${A.list.length ? '<div class="lbl">결과 <span class="grow"></span><span class="cnt" data-n></span></div><div class="card"><div class="txt open" data-pv></div></div>' : ''}</div>
         ${A.list.length ? '<div class="vf"><button class="btn" data-v="all"></button><span class="grow"></span><button class="btn pri" data-v="ok"></button></div>' : ''}`;
+      setupDrag(pnl, 'pos', null, v.querySelector('.vh')); // 이 화면이 패널 머리를 덮으므로 여기를 잡고 옮김
       update();
     };
     const out = () => T.apply(src, A.list.filter((o) => on.has(o.id)));
@@ -7005,6 +7007,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
     v.className = 'viewer';
     v.innerHTML = `<div class="vh"><span class="grow nm">${esc(p.split('/').pop())}</span><button class="ib" data-v="close" title="닫기">${icon('x')}</button></div><div class="vb"><div class="empty">불러오는 중…</div></div>`;
     pnl.appendChild(v);
+    setupDrag(pnl, 'pos', null, v.querySelector('.vh'));
     v.addEventListener('click', (e) => {
       const b = e.target.closest('[data-v]');
       if (!b) return;
