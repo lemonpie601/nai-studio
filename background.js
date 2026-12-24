@@ -385,7 +385,7 @@ chrome.runtime.onStartup.addListener(updateBadge);
     if (panelsAttached) return;
     await chrome.storage.session.set({ panelsAttached: true });
     const tabs = await chrome.tabs.query({ url: chrome.runtime.getManifest().content_scripts[0].matches });
-    for (const t of tabs) chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['content/panel.js'] }).catch(() => {});
+    for (const t of tabs) chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['content/tidy.js', 'content/panel.js'] }).catch(() => {});
   } catch (e) { /* 붙이지 못하면 패널의 새로고침 안내로 */ }
 })();
 

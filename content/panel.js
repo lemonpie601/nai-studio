@@ -1718,7 +1718,8 @@
         if (!wrap) {
           wrap = document.createElement('div');
           wrap.className = 'nf-bp-modewrap';
-          wrap.innerHTML = '<button type="button" data-nf-bpm="1">1칸</button><button type="button" data-nf-bpm="2">2칸</button>';
+          wrap.innerHTML = '<button type="button" data-nf-bpm="1">1칸</button><button type="button" data-nf-bpm="2">2칸</button><button type="button" data-nf-tidy title="겹치는 태그 · 긴 표현 · 센 가중치 찾기">정리</button>';
+          wrap.querySelector('[data-nf-tidy]').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); const kk = wrap.getAttribute('data-nf-bpk'); tidyField(bpPmOf(kk), kk === 'uc' ? '네거티브' : '베이스 프롬프트'); });
           row.appendChild(wrap);
         }
         if (wrap.getAttribute('data-nf-bpk') !== k) wrap.setAttribute('data-nf-bpk', k);
@@ -1728,6 +1729,8 @@
         const b2 = wrap.querySelector('[data-nf-bpm="2"]');
         if (b1) b1.classList.toggle('on', !isTwo);
         if (b2) b2.classList.toggle('on', isTwo);
+        const bt = wrap.querySelector('[data-nf-tidy]');
+        if (bt) bt.style.display = isTwo ? 'none' : ''; // 2칸이면 칸마다 따로 있음
         // 떼어 둔 네거티브: 1칸/2칸 대신 그 자리에 '다시 붙이기' 버튼 (숨긴 NovelAI Reattach 버튼을 대신 누름)
         let re = row.querySelector(':scope > .nf-ucre');
         if (k === 'uc' && ucDetached() && row.closest('.prompt-input-box-undesired-content')) {
@@ -3565,10 +3568,10 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       ${open ? `<div class="ed${CM.justEdit === c.id ? ' anim' : ''}">
         <div class="r"><input class="nm" data-f="name" value="${esc(c.name)}" placeholder="이름" spellcheck="false">
           <div class="seg">${['Female', 'Male', 'Other'].map((g) => `<button data-g="${g}" class="${(c.gender || 'Other') === g ? 'on' : ''}" title="${g}">${G_ICON[g]} ${{ Female: '여성', Male: '남성', Other: '기타' }[g]}</button>`).join('')}</div></div>
-        <div class="lab-row"><span class="lab">프롬프트</span><button type="button" class="mini pill-ck${CM.pick === c.id ? ' on' : ''}" data-a="ckpick" title="NovelAI 청크를 커서 자리에 칩으로 넣기">${CM.pick === c.id ? '청크 닫기' : '＋ 청크'}</button></div>
+        <div class="lab-row"><span class="lab">프롬프트</span><button type="button" class="mini pill-ck${CM.pick === c.id ? ' on' : ''}" data-a="ckpick" title="NovelAI 청크를 커서 자리에 칩으로 넣기">${CM.pick === c.id ? '청크 닫기' : '＋ 청크'}</button><button type="button" class="mini pill-ck" data-a="tidy" data-tf="src" title="겹치는 태그 · 긴 표현 · 센 가중치 찾기">정리</button></div>
         <div class="ta"><div class="pe" contenteditable="true" data-f="src" spellcheck="false" data-ph="캐릭터 프롬프트 · ${esc(TG())}치환어">${peHtml(c.src)}</div></div>
         ${CM.pick === c.id ? `<div class="pick">${ckTreeHtml()}</div>` : ''}
-        <div class="lab-row"><span class="lab neg">네거티브</span></div>
+        <div class="lab-row"><span class="lab neg">네거티브</span><button type="button" class="mini pill-ck" data-a="tidy" data-tf="ucSrc" title="겹치는 태그 · 긴 표현 · 센 가중치 찾기">정리</button></div>
         <div class="ta"><div class="pe neg" contenteditable="true" data-f="ucSrc" spellcheck="false" data-ph="(비어 있음)">${peHtml(c.ucSrc)}</div></div>
         <div class="ed-ft">
           <span class="sel-wrap" title="폴더"><select data-f="folder">${groups.map(([id, n]) => `<option value="${id}"${(c.folder || '') === id ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></span>
@@ -3692,6 +3695,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       toast(`'${st.name}' 세트로 바꿨어요`, 'ok', 1400);
       return;
     }
+    if (a === 'tidy' && c) { const f = b.dataset.tf; tidyPe(() => CM.el.querySelector(`.ch.open[data-id="${c.id}"] .pe[data-f="${f}"]`), `${c.name || '캐릭터'}${f === 'ucSrc' ? ' 네거티브' : ''}`); return; }
     if (a === 'ckpick' && c) {
       CM.pick = CM.pick === c.id ? '' : c.id;
       ckAsk(true);
@@ -4803,6 +4807,8 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
 .pane.p2{flex:1 1 0}
 .ph{flex:none;display:flex;align-items:center;gap:6px;padding:4px 8px 0;font-size:11px;font-weight:700;letter-spacing:.02em;color:rgba(248,236,239,.48);user-select:none}
 :host(.uc) .ph{color:rgba(255,176,176,.62)}
+.tdb{all:unset;box-sizing:border-box;cursor:pointer;margin-left:auto;height:20px;display:inline-flex;align-items:center;padding:0 8px;border-radius:999px;font-size:11.5px;font-weight:700;line-height:1;color:rgba(248,236,239,.62)}
+.tdb:hover,.tdb:focus-visible{color:rgb(248,236,239);background:rgba(255,255,255,.08)}
 .pe{flex:1 1 0;min-height:0;overflow-y:auto;padding:4px 10px 8px;outline:none;cursor:text;white-space:pre-wrap;overflow-wrap:anywhere;font:14.5px/1.72 "Source Sans 3","Pretendard Variable",Pretendard,"Malgun Gothic",system-ui,sans-serif}
 .pe:empty::before{content:attr(data-ph);color:rgba(248,236,239,.34);pointer-events:none}
 .nwh{-webkit-box-decoration-break:clone;box-decoration-break:clone}
@@ -4971,12 +4977,12 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     el.style.setProperty('--bp-r', Math.round((LAY[cfg.splitKey] || 0.44) * 100) + '%');
     el.innerHTML = `
       <div class="pane p1">
-        <div class="ph"><span>${cfg.titles[0]}</span></div>
+        <div class="ph"><span>${cfg.titles[0]}</span><button type="button" class="tdb" data-td="0" title="겹치는 태그 · 긴 표현 · 센 가중치 찾기">정리</button></div>
         <div class="pe" contenteditable="true" data-bp="0" spellcheck="false" data-ph="${cfg.phs[0]}"></div>
       </div>
       <div class="div" title="끌어서 상·하 칸 비율 조절 · 두 번 누르면 기본 비율"></div>
       <div class="pane p2">
-        <div class="ph"><span>${cfg.titles[1]}</span></div>
+        <div class="ph"><span>${cfg.titles[1]}</span><button type="button" class="tdb" data-td="1" title="겹치는 태그 · 긴 표현 · 센 가중치 찾기">정리</button></div>
         <div class="pe" contenteditable="true" data-bp="1" spellcheck="false" data-ph="${cfg.phs[1]}"></div>
       </div>`;
     sr.appendChild(el);
@@ -5027,6 +5033,8 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     el.addEventListener('click', (e) => {
       const acB = e.target.closest('[data-ac]');
       if (acB) { cmAcPick(acB.dataset.ac); return; }
+      const td = e.target.closest('[data-td]');
+      if (td) tidyPe(() => st.pe[+td.dataset.td], cfg.titles[+td.dataset.td]);
     });
     el.addEventListener('keydown', (e) => {
       const pe = e.target.closest && e.target.closest('.pe[data-bp]');
@@ -5835,6 +5843,7 @@ button:hover i{opacity:.6}button i:hover{opacity:1!important;background:rgba(255
     if (execInsert(el, text)) toast(mode === 'replace' ? '프롬프트를 교체했어요' : '프롬프트 끝에 추가했어요', 'ok');
     else { copyText(text, true); toast('직접 넣기 실패 → 클립보드에 복사했어요 (Ctrl+V)', 'err'); }
   }
+  const readField = (el) => (isTextField(el) ? el.value : el.classList.contains('ProseMirror') ? srcPlain(pmToSrc(el)) : el.innerText || '');
   async function inlineTranslate(all) {
     let el = editableRoot(document.activeElement);
     if (!el && all) el = findPromptTarget();
@@ -6098,6 +6107,10 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
 .newhint{display:flex;align-items:center;gap:5px;margin-top:6px;font-size:12px;color:var(--acc);font-family:var(--serif)}.newhint[hidden]{display:none}.newhint svg{width:12px;height:12px}.newhint b{font-family:"IBM Plex Mono",Consolas,monospace;font-weight:500;font-size:11.5px}
 .dchips{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;max-height:84px;overflow-y:auto}.dchips:empty{display:none}.dchips button{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:4px;padding:2px 7px;font-size:11.5px;border:1px solid var(--line2);background:var(--sheet);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dchips button:hover{border-color:var(--acc);color:var(--acc)}.dchips svg{width:11px;height:11px;flex:none}.dchips small{color:var(--dim);font-size:10px}
 .savesheet .vf kbd{font:500 10px/1 "IBM Plex Mono",Consolas,monospace;padding:1px 4px;border:1px solid var(--on-line);margin-left:2px}
+.viewer.tidy .vb{display:flex;flex-direction:column;gap:8px;scrollbar-width:thin;scrollbar-color:var(--scroll) transparent}.viewer.tidy .lbl{margin:4px 0 0}
+.tdo{display:block;cursor:pointer}.tdo:hover{border-color:var(--line2)}.tdo .hi-top{margin-bottom:0}.tdo .hi-top b{font-family:var(--serif);font-size:13px}
+.tdo .txt{margin:6px 0 0 41px;cursor:pointer}.tdo s{color:var(--bad);text-decoration-color:var(--bad-line)}.tdo ins{color:var(--acc);text-decoration:none;font-weight:600}.tdo .arr{color:var(--dim);margin:0 6px}
+.viewer.tidy .card .txt{cursor:text;user-select:text}
 .viewer .vf{display:flex;gap:4px;padding:10px 12px;border-top:1.5px solid var(--line2);flex-wrap:wrap}
 .dead{display:flex;align-items:center;gap:8px;padding:8px 10px 8px 14px;background:var(--bad-bg);border-bottom:1px dashed var(--bad);color:var(--bad);font-family:var(--serif);font-size:12.5px}
 .sec{font-family:var(--serif);font-size:13px;font-weight:700;color:var(--fg);margin:4px 0 -4px;padding-bottom:2px;border-bottom:1.5px solid var(--fg);align-self:flex-start}
@@ -6465,6 +6478,7 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
       <div class="card">
         <div class="lbl">${SN.editing ? `${esc(TG() + SN.editing)} 고치기` : '새 치환어'} ${tip(`프롬프트 칸에서 ${TG()} 를 치면 목록이 떠요. Enter 로 넣고 Shift+Enter 면 펼쳐서 넣어요. 칸엔 짧게 두면 생성 버튼을 누르는 순간 펼쳐져요. 미리 펼쳐 보려면 Alt+E. 치환어 안에 다른 치환어를 넣어도 돼요.`)}<span class="grow"></span>
           <button class="btn sm" data-act="grab" title="마지막으로 클릭한 프롬프트 칸 내용을 가져와요">${icon('download')} 칸 내용</button>
+          <button class="btn sm" data-act="tidy" title="마지막으로 클릭한 프롬프트 칸에서 겹치는 태그 · 긴 표현 · 센 가중치를 찾아요">칸 정리</button>
           <button class="btn sm" data-act="importChunks" title="지금 프롬프트 칸들에 들어 있는 NovelAI 청크를 이름 그대로 치환어로 가져와요. 폴더의 _백업/치환어.txt 에도 남아요.">${icon('download')} NovelAI 청크 가져오기</button></div>
         <div class="row" style="flex-wrap:nowrap;margin-bottom:8px"><span class="snt">${esc(TG())}</span><input class="in" data-r="name" placeholder="이름 (예: 미오)" value="${esc(SN.name)}"></div>
         <textarea class="ta" data-r="text" placeholder="펼쳐질 내용&#10;예) 1girl, silver hair, long hair, red eyes, gothic dress">${esc(SN.text)}</textarea>
@@ -6537,9 +6551,14 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
         toast(`청크 ${added}개 추가${updated ? ` · ${updated}개 바꿈` : ''}${same ? ` · ${same}개는 이미 있음` : ''}`, 'ok', 2600);
         renderSnip();
       } else if (act === 'cancel') { SN.name = SN.text = SN.editing = ''; renderSnip(); }
+      else if (act === 'tidy') {
+        const bp = bpActivePane();
+        if (bp) tidyPe(() => bp.st.pe[bp.idx], bp.title);
+        else tidyField(findPromptTarget(), '프롬프트');
+      }
       else if (act === 'grab') {
         const el = findPromptTarget();
-        const t = el ? (isTextField(el) ? el.value : el.innerText || '').trim() : '';
+        const t = el ? readField(el).trim() : ''; // (innerText 는 NovelAI 칸의 줄바꿈을 두 번으로 읽음)
         if (!t) { toast('프롬프트 칸을 한 번 클릭한 뒤 눌러 주세요', 'info'); return; }
         SN.text = t;
         renderSnip();
@@ -6701,6 +6720,99 @@ button:hover{background:rgba(255,255,255,.15)}`;
     sr.querySelector('[data-x]').addEventListener('click', close);
     sr.querySelector('.ov').addEventListener('mousedown', (e) => { if (e.target === e.currentTarget) close(); });
     addEventListener('keydown', onKey, true);
+  }
+
+  /* ---------------- 프롬프트 정리 ----------------
+   * 규칙은 content/tidy.js. 여기는 고르는 창만. 고른 것만 바꾸고, 바뀐 뒤엔 Ctrl+Z 로 되돌릴 수 있음 */
+  // 패널 안의 '크게 보기'(.viewer) 와 같은 틀 · 같은 카드 · 스위치 · 버튼을 씀
+  function tidyShow(title, get, set) {
+    const T = globalThis.__nfTidy;
+    let src = get();
+    if (!T || src == null) { toast('프롬프트 칸을 한 번 클릭한 뒤 눌러 주세요', 'info'); return; }
+    if (!src.trim()) { toast('칸이 비어 있어요', 'info', 1400); return; }
+    const wasOpen = UI.open;
+    if (!wasOpen) togglePanel(true);
+    const pnl = root.querySelector('.panel');
+    pnl.querySelectorAll('.viewer').forEach((x) => x.remove());
+    const v = document.createElement('div');
+    v.className = 'viewer tidy';
+    v.setAttribute('role', 'dialog');
+    v.setAttribute('aria-label', '프롬프트 정리');
+    let A = T.analyze(src), on = new Set(A.list.filter((o) => o.on).map((o) => o.id));
+    const show = (t) => esc(t).replace(/⟦([^⟦⟧]+)⟧/g, '$1');
+    const row = (o) => `<label class="hi tdo"><div class="hi-top">${sw(o.id, on.has(o.id))}<b class="grow">${esc(o.title)}</b></div>${o.from ? `<div class="txt open">${o.from.filter((t) => t !== o.to).map((t) => `<s>${show(t)}</s>`).join(', ')}${o.to ? `<span class="arr">→</span><ins>${show(o.to)}</ins>` : ''}</div>` : ''}</label>`;
+    const draw = () => {
+      const sure = A.list.filter((o) => o.on), ask = A.list.filter((o) => !o.on);
+      const sec = (t, info, l) => (l.length ? `<div class="lbl">${t} ${tip(info)}</div><div class="list">${l.map(row).join('')}</div>` : '');
+      v.innerHTML = `<div class="vh"><span class="grow nm">프롬프트 정리 · ${esc(title)}</span><button class="ib" data-v="close" title="닫기">${icon('x')}</button></div>
+        <div class="vb">${A.list.length ? '' : `<div class="empty">${icon('check')}정리할 게 없어요<br>조합해서 쓴 표현은 그대로 두는 게 좋아요</div>`}
+          ${sec('뜻은 그대로인 정리', '글자가 달라지는 만큼 같은 시드라도 그림이 조금 달라질 수 있어요', sure)}
+          ${sec('보고 고르세요', '표현이 바뀌어서 그림도 달라질 수 있어요. 바꾼 뒤에도 칸에서 Ctrl+Z 로 되돌릴 수 있어요', ask)}
+          ${A.unclosed ? '<div class="cnt">닫는 :: 가 없는 가중치가 있어요. 그 뒤의 태그까지 모두 강조돼요.</div>' : ''}
+          ${A.list.length ? '<div class="lbl">결과 <span class="grow"></span><span class="cnt" data-n></span></div><div class="card"><div class="txt open" data-pv></div></div>' : ''}</div>
+        ${A.list.length ? '<div class="vf"><button class="btn" data-v="all"></button><span class="grow"></span><button class="btn pri" data-v="ok"></button></div>' : ''}`;
+      update();
+    };
+    const out = () => T.apply(src, A.list.filter((o) => on.has(o.id)));
+    const update = () => {
+      const pv = v.querySelector('[data-pv]');
+      if (!pv) return;
+      const t = out(), n = on.size;
+      pv.innerHTML = show(t) || '(비어 있음)';
+      v.querySelector('[data-n]').textContent = `${src.length.toLocaleString()}자 → ${t.length.toLocaleString()}자`;
+      v.querySelector('[data-v="all"]').textContent = n === A.list.length ? '모두 끄기' : '모두 켜기';
+      const ok = v.querySelector('[data-v="ok"]');
+      ok.innerHTML = `${icon('check')} ${n ? n + '개 ' : ''}적용`; ok.disabled = t === src;
+    };
+    const close = () => { v.remove(); removeEventListener('keydown', onKey, true); if (!wasOpen && UI.open) togglePanel(false); };
+    const onKey = (e) => {
+      if (!v.isConnected) { removeEventListener('keydown', onKey, true); return; }
+      if (e.key === 'Escape' && UI.open) { e.preventDefault(); e.stopImmediatePropagation(); close(); }
+    };
+    const pickAll = () => { on = on.size === A.list.length ? new Set() : new Set(A.list.map((o) => o.id)); v.querySelectorAll('.tdo input').forEach((c) => { c.checked = on.has(c.dataset.k); }); update(); };
+    v.addEventListener('change', (e) => { const id = e.target.dataset.k; if (!id) return; if (e.target.checked) on.add(id); else on.delete(id); update(); });
+    v.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-v]');
+      if (!b) return;
+      if (b.dataset.v === 'close') { close(); return; }
+      if (b.dataset.v === 'all') { pickAll(); return; }
+      const now = get();
+      if (now == null) { toast('칸이 닫혀서 바꾸지 못했어요', 'err'); close(); return; }
+      if (now !== src) { // 창을 연 사이 내용이 바뀌었으면 덮어쓰지 않고 다시 찾음
+        src = now; A = T.analyze(src); on = new Set(A.list.filter((o) => o.on).map((o) => o.id)); draw();
+        toast('그 사이 내용이 바뀌어서 다시 찾았어요', 'info'); return;
+      }
+      const t = out(), n = on.size;
+      close();
+      if (set(t) === false) toast('칸에 넣지 못했어요', 'err'); else toast(`${n}가지를 정리했어요 · Ctrl+Z 로 되돌리기`, 'ok');
+    });
+    addEventListener('keydown', onKey, true);
+    pnl.appendChild(v);
+    draw();
+  }
+  // 확장 편집칸 (2칸 · 캐릭터). 목록이 다시 그려질 수 있어서 칸은 그때그때 다시 찾음
+  function tidyPe(find, title) {
+    tidyShow(title, () => { const pe = find(); return pe ? peSrc(pe) : null; }, (t) => {
+      const pe = find();
+      if (!pe) return false;
+      peUndoState(pe, true);
+      pe.innerHTML = peHtml(t);
+      pe.focus({ preventScroll: true });
+      peSetOffsets(pe, t.length, t.length);
+      peUndoRecord(pe, true);
+      pe.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    });
+  }
+  // NovelAI 칸을 바로 (1칸 · 스크롤 줄이기를 끈 화면)
+  function tidyField(el, title) {
+    const live = () => el && el.isConnected;
+    tidyShow(title, () => (!live() ? null : isTextField(el) ? el.value : pmToSrc(el)), (t) => {
+      if (!live()) return false;
+      if (!isTextField(el)) return clWrite(el, srcToHtml(t), srcPlain(t), t);
+      el.focus(); el.select();
+      return execInsert(el, t);
+    });
   }
 
   /* ---------------- 사전 ---------------- */
@@ -7088,12 +7200,13 @@ button:hover{background:rgba(255,255,255,.15)}`;
   /* ---------- 새 기능 알림: 버전이 바뀐 뒤 처음 열면 한 번 토스트 ----------
    * 저장: chrome.storage.local 'seenVersion'. 다음 업데이트 때는 WHATS_NEW 의 버전 · 내용만 바꾸면 됨 */
   const WHATS_NEW = {
-    ver: '1.12.1',
+    ver: '1.13.0',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     // 짧게: 버전마다 눈에 띄는 것만 한두 줄 (자잘한 수정은 '그 밖에 N가지'로 묶음)
     notes: [
+      ['1.13.0', ['프롬프트 정리: 겹치는 태그 · 긴 표현 · 센 가중치를 찾아서 고른 것만 바꿔요 (프롬프트 칸의 정리 버튼)', '치환어의 칸 내용 가져오기에서 줄바꿈이 두 번 들어가던 문제 수정']],
       ['1.12.1', ['NovelAI 칸에서 복사해 붙여넣으면 줄바꿈이 두 번 들어가던 문제 수정']],
       ['1.12.0', ['노션 꾸미기: 그림을 갤러리 메뉴판으로, 그림체 · 네거티브는 따로 두거나 빼고, 카드 고치기 · 지우기까지 (스튜디오 → 노션)', "확장을 새로고침할 때마다 '지금 크기 저장' 버튼이 늘어나던 문제 수정", '골라서 저장: 날짜가 바뀌면 폴더 날짜도 알아서 오늘로']],
       ['1.11.0', ['저장 폴더를 바꾸면 바로 새 폴더로 인식', '그림 설정을 불러온 뒤 캐릭터가 지워질 수 있던 문제 수정']],
