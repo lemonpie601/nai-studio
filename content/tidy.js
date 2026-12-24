@@ -61,16 +61,17 @@
       else if ((c === ',' && !br) || c === '\n') { flush(i); from = i + 1; br = 0; }
     }
     flush(end);
+    const sents = sentences(s, end);
     let unclosed = false;
     if (g) { unclosed = true; close(end, end); }
-    for (const it of items) { it.key = /["⟦%]/.test(it.text) ? it.text : norm(it.text); it.lock = !!(it.g && (it.g.lock || it.g.span)) || /^(?:source|target|mutual)#/.test(it.key); it.w = it.g ? it.g.w : 1; it.words = it.key.split(' ').filter(Boolean); it.raw = /[⟦⟧"{}[\]()%:|]/.test(it.text) || /[^\x00-\x7f]/.test(it.text) || it.text.length > 200 || NEG.test(it.key) || it.lock; }
+    for (const it of items) { it.key = /["⟦%]/.test(it.text) ? it.text : norm(it.text); it.lock = !!(it.g && (it.g.lock || it.g.span)) || /^(?:source|target|mutual)#/.test(it.key) || sents.some(([a, b]) => it.from < b && it.to > a); it.w = it.g ? it.g.w : 1; it.words = it.key.split(' ').filter(Boolean); it.raw = /[⟦⟧"{}[\]()%:|]/.test(it.text) || /[^\x00-\x7f]/.test(it.text) || it.text.length > 200 || NEG.test(it.key) || it.lock; }
     // '… across neck, collarbones, shoulders and arms' 처럼 쉼표로 이어진 한 문장은 잘라서 건드리지 않음
     items.forEach((it, n) => {
       if (!/^(?:[\w-]+ ){0,2}and [\w-]+(?: [\w-]+)?$/.test(it.key) || !n) return;
       it.raw = true;
       for (let j = n - 1; j >= 0 && items[j].g === it.g && !s.slice(items[j].to, items[j + 1].from).includes('\n'); j--) { items[j].raw = true; if (items[j].words.length > 2) break; }
     });
-    return { src: s, end, items, groups: groups.filter((x) => x.items.length), stray, unclosed, glued, segs: seg + 1 };
+    return { src: s, end, items, groups: groups.filter((x) => x.items.length), stray, unclosed, glued, sents, segs: seg + 1 };
   }
   const NEG = /\b(?:no|not|without|never|non)\b/; // 'no bangs' 를 'bangs' 로 바꾸면 안 됨
   const norm = (t) => String(t).toLowerCase().replace(/_/g, ' ').replace(/[’]/g, "'").replace(/\s+/g, ' ').replace(/^[\s.]+|[\s.]+$/g, '');
@@ -154,6 +155,115 @@
 
   const SIDE = /\b(left|right|one eye)\b/, HASCOLOR = re('(?:^|[ -])<C>(?:$|[ -])');
 
+  /* ---------- 문장 → 짧은 표현 ----------
+   * GPT 가 써 준 'She has long, flowing silver hair that cascades down her back.' 같은 문장.
+   * 머리말(This is an illustration of) · 주어(She has / Her eyes are) · 분위기 꼬리(creating a dreamy atmosphere)를 걷고 그릴 것만 남김.
+   * 모르는 모양의 문장은 그대로 둠. 두 사람이 나오면 누구 이야기인지 사라지므로 주어는 안 걷음 */
+  const VERBS = { stands: 'standing', sits: 'sitting', kneels: 'kneeling', lies: 'lying', leans: 'leaning', walks: 'walking', runs: 'running', holds: 'holding', gazes: 'gazing', smiles: 'smiling', stares: 'staring', wears: 'wearing', raises: 'raising', rests: 'resting', floats: 'floating', poses: 'posing', performs: 'performing', dances: 'dancing', carries: 'carrying', rides: 'riding', sleeps: 'sleeping', reads: 'reading', wields: 'wielding', grips: 'gripping', extends: 'extending', crouches: 'crouching', cascades: 'cascading', flows: 'flowing', falls: 'falling', spills: 'spilling', drapes: 'draping', reaches: 'reaching', glows: 'glowing', stretches: 'stretching', clings: 'clinging', peeks: 'peeking', hangs: 'hanging', draws: 'drawing', descends: 'descending', flies: 'flying', jumps: 'jumping', swims: 'swimming', plays: 'playing', drinks: 'drinking', eats: 'eating', hovers: 'hovering' };
+  const PRON = Object.assign({ looks: 'looking', faces: 'facing', points: 'pointing', frames: 'framing', trails: 'trailing' }, VERBS); // 명사로도 쓰이는 것 (주어가 분명할 때만)
+  const V = '(' + Object.keys(VERBS).join('|') + ')', VP = '(' + Object.keys(PRON).join('|') + ')';
+  const WHO = '(?:she|he|they|it|the (?:(?:young|adult|beautiful|cheerful) )?(?:girl|boy|woman|man|lady|character|figure|subject|idol|protagonist))';
+  const MOODN = "(?:sense|feeling|air|aura|atmosphere|mood|vibe|impression|presence|elegance|beauty|charm|grace|mystery|mystique|personality|confidence|energy|ambiance|ambience|serenity|tranquility|nostalgia|warmth|drama|emotions?|tone|allure|sophistication|innocence|intensity|quality|scene|composition|overall look|dreaminess|depth|realism|determination|majesty|sorrow|story|narrative)";
+  const MAKING = '(?:creating|evoking|conveying|exuding|radiating|enhancing|emphasizing|suggesting|giving|lending|adding|capturing|hinting at|contributing to|reinforcing|highlighting|making|showing|reflecting (?!off|in|on|from|across)|embodying|complementing|symbolizing|expressing|bringing|completing|accentuating)';
+  const TAILB = '\\b(?:(?! and [a-z]+ing\\b)[^,;])*?\\b' + MOODN + '\\b(?: (?:of|to|and|in|for) [^,;]{0,45})?(?=,|;|$)';
+  const TAIL = new RegExp('(?:, and|,| and) (?:thereby |further |subtly |perfectly )?' + MAKING + TAILB, 'i');
+  const TAILX = new RegExp(' (?:exuding|radiating|evoking|conveying)' + TAILB, 'i'); // 분위기에만 쓰는 말은 쉼표가 없어도
+  const TAIL0 = /,? (?:filled with|with|carrying) an? (?:quiet |deep |subtle |gentle |strong )?(?:sense|air|aura|feeling) of [^,;]*(?=,|;|$)/i;
+  const TAIL2 = new RegExp(',? (?:that|which) (?:lights? up the (?:entire |whole )?(?:scene|room)|(?:adds?|creates?|gives?|enhances?|complements?|exudes?|conveys?|evokes?|brings?|captures?)' + TAILB + ')', 'i');
+  // 비유는 머리카락 · 빛의 움직임을 꾸밀 때만 뺌 (tattoo that looks like a moon · mask like a fox 는 모양이므로 둠)
+  const SIMILE = /\b((?:cascad|flow|fall|spill|shin|glow|glint|shimmer|sparkl|gleam|billow|trail|drift)(?:e?s|ing)?(?: [a-z]+){0,5}?) like (?:an? |the )?[a-z-]+(?: [a-z-]+){0,3}?(?=,|;|$| with | and | as )/i;
+  const ADJW = '(?:long|short|soft|bright|dark|deep|sharp|large|big|small|messy|silky|flowing|wavy|straight|elegant|delicate|gentle|warm|cool|cold|calm|sleek|thick|thin|pale|smooth|sparkling|piercing|expressive|glossy|shiny|loose|tight|heavy|light|vivid|rich|beautiful|slender|tall|graceful|ornate|intricate|luxurious|fluffy|worn|tattered|simple|clean)';
+  const BODY = '(?:[a-z-]+ ){0,2}(?:hair|eyes|skin|lips|expression|face|gaze|smile|cheeks|nose|hands|legs|nails|beard|build|posture|pose|dress|gown|armor|coat|cloak|cape|shirt|skirt|jacket|kimono|uniform|boots|shoes|wings|tail|ears|horns|makeup|bangs)';
+  const PIECE = '(?:smile|necklace|pendant|expression|earrings?|bracelet|choker|ribbon|hat|belt|cape|scarf|sword|staff|crown|tiara|jacket|coat|skirt|boots|gloves|stockings|ring|bag|umbrella|bow)';
+  const PART2 = '(?:up|down|pinned|cropped|layered|tucked|draped|wrapped|tied|styled|pulled|braided|framed|adorned|decorated|arranged|gathered|closed|open|half-open|half|hidden|covered|fixed|locked|focused|painted|parted|slicked|streaked|swept|dyed|crossed|folded|filled|made|lined|surrounded|illuminated|lit|spread|curled|cut|trimmed|embroidered)';
+  const strip = (x) => x.replace(/^(?:and |but |while |as |with )+/i, '').replace(/^(?:an? |the )/i, '');
+  const adjs = (x) => x.replace(/,? and |, /g, ' ');
+  // 두 사람 이상: 그 / 그녀가 같이 나오거나, 사람이 여럿이라고 적힌 글
+  const isMulti = (t) => (/\b(?:she|her|girl|woman|lady)\b/i.test(t) && /\b(?:he|his|him|boy|man)\b/i.test(t)) || /\b(?:two|three|four|both|several|other|another|second) (?:[a-z-]+ ){0,2}(?:girls?|boys?|wom[ae]n|m[ae]n|characters?|people|person|friends|figures?|siblings|sisters|brothers|one)\b/i.test(t) || /\bon the left\b[\s\S]*\bon the right\b/i.test(t);
+  function prose(sentence, multi) {
+    let t = sentence.trim().replace(/[.!?]+$/, '').replace(/\s+/g, ' ');
+    const src = t, name = /^[A-Z][a-z]*\.? [A-Z]/.test(t);
+    let m;
+    // 머리말
+    t = t.replace(/^(?:please )?(?:create|generate|draw|make|design|imagine|depict) (?:me )?(?:an? |the )?(?:[\w-]+ ){0,4}(?:image|illustration|picture|scene|portrait|artwork) (?:of|with|where|showing|depicting|featuring|that shows) /i, '')
+      .replace(/^(?:this|the) (?:image|scene|picture|artwork|illustration|portrait|piece|story) (?:is set|takes place) (?=in |at |on |during |inside |under )/i, '')
+      .replace(/^(?:this|the) (?:image|picture|artwork|illustration|portrait|piece|scene) (?:shows|depicts|features|portrays|presents|showcases) /i, '')
+      .replace(/^(?:this|the) (?:overall )?(?:image|picture|artwork|illustration|art) (?:is|should be) (?:rendered|drawn|done|created) in (?=an? |the )/i, '')
+      .replace(/^the (?:overall )?(?:art )?style is (?=[a-z])/i, '')
+      .replace(/^the composition is (?=an? (?:[a-z-]+ ){0,2}(?:close-up|shot|portrait|view))/i, '')
+      .replace(/^the (?:photo|shot|image|scene) is (?:taken|viewed|seen|shown) (?=from )/i, '')
+      .replace(/^this is (?=an? |the )/i, '')
+      .replace(/^(?:an? |the )?(?:(?:highly|very|incredibly|beautifully) )?(?:(?:detailed|beautiful|stunning|high-quality|anime-style|anime|digital|vibrant|breathtaking|gorgeous|striking|captivating),? )*(?:illustration|image|picture|artwork|drawing|painting|rendering) (?:of|depicting|showing|featuring) /i, '');
+    // 문장 전체가 분위기: 'is + 느낌말' 이거나 'evokes a sense of …' 일 때만 (at · by · of · with 처럼 실제 내용이 이어지면 둠)
+    if (/^(?:the |her |his |their |an? )?(?:overall |general |entire |whole )?(?:mood|atmosphere|ambiance|ambience|aura|presence|aesthetic|tone|vibe|feeling|demeanor|energy)(?: of (?:the|this) (?:image|scene|picture))? (?:is|are|feels?|remains?|should be|should feel) (?:one of )?(?:[a-z-]+(?:,? and |,? yet |,? but |, | )){0,5}[a-z-]+$/i.test(t) && !/ (?:at|by|with|in|on|set|from|under) /i.test(t)) return '';
+    if (new RegExp('^(?:the |her |his |their |an? )?(?:overall |general |entire |whole )?(?:mood|atmosphere|ambiance|ambience|aura|presence|aesthetic|tone|vibe|demeanor|energy|scene|composition|image|artwork|picture|colou?r palette|colou?rs?) (?:exudes?|evokes?|conveys?|radiates?|captures?|emphasizes?|enhances?|creates?|adds?)\\b[^,;]*\\b(?:' + MOODN + '|moment)\\b(?: of [a-z ,]{3,60}| and [a-z ]{3,30})?$', 'i').test(t)) return '';
+    if (/^(?:the |this )(?:whole |entire )?(?:scene|image|place) feels (?:[a-z-]+(?:,? and |,? yet |, )){0,3}[a-z-]+$/i.test(t)) return '';
+    for (let n = 0; n < 6; n++) { const b0 = t; t = t.replace(TAIL0, '').replace(TAIL, '').replace(TAILX, '').replace(TAIL2, ''); if (t === b0) break; }
+    t = t.replace(SIMILE, '$1');
+    t = t.replace(/\b(?:gracefully|gently|softly|elegantly|delicately|beautifully|effortlessly|subtly|perfectly|proudly|quietly|confidently) /gi, '').replace(/ (?:gracefully|gently|softly|elegantly|delicately|beautifully|effortlessly|subtly|perfectly|proudly|quietly|confidently)(?=,|$)/gi, '');
+    t = t.replace(/\b(?:an? )?(?:(?:striking|vivid|deep|brilliant|beautiful|rich|soft|captivating|mesmerizing|stunning|bright) )?(?:shade|hue|tone)s? of /gi, '');
+    for (let n = 0; n < 3; n++) t = t.replace(new RegExp('\\b(' + ADJW + '), (?=(?:[a-z-]+ ){1,4}(?:hair|eyes|skin|bangs|dress|lashes|eyelashes|lips|smile|gown|coat|jacket|hands|legs|light|lighting))', 'gi'), '$1 ');
+    t = t.replace(new RegExp(',? (?:that|which) ' + VP + '\\b', 'gi'), (x, v) => ' ' + PRON[v.toLowerCase()]).replace(/,? (?:along with|as well as|paired with|together with|combined with|complemented by|accompanied by) /gi, ', ');
+    // 배경 · 빛 · 시점
+    if ((m = t.match(/^(?:the )?background (?:is|shows|features|depicts|includes|contains|consists of|reveals) (?!not\b)(?:filled with |set in )?(.+)$/i))) {
+      const k = m[1].indexOf(','), h = strip(k < 0 ? m[1] : m[1].slice(0, k)), more = k < 0 ? '' : m[1].slice(k);
+      t = (/^(?:(?:very|slightly|softly) )?(?:simple|plain|blurred|blurry|white|black|dark|grey|gray|bright|solid|minimal|minimalist)(?:(?: and)? [a-z-]+){0,2}$/i.test(h) && !/ (?:in|on|of|with|to) /.test(h) ? adjs(h) + ' background' : h + ' in the background') + more;
+    } else if ((m = t.match(/^in the background,? (?:there (?:is|are) )?(.+)$/i))) t = strip(m[1]) + (/ (?:is|are|stands?|glows?|rises?) /.test(m[1]) ? '' : ' in the background');
+    else if ((m = t.match(/^(.+?) fills? the background\b(.*)$/i))) t = strip(m[1]) + ' in the background' + m[2];
+    else if ((m = t.match(/^(?:the )?(?:lighting|light) is ([a-z-]+(?:(?:, and| and|,) [a-z-]+){0,3})(?=,|$)(.*)$/i)) && !/ing\b/.test(m[1])) t = adjs(m[1]) + ' lighting' + m[2];
+    else if ((m = t.match(/^(?:the )?(?:camera|shot|view|perspective|viewpoint)(?: angle)? is (?:taken |shown |set )?(?:slightly |from )*(?:an? )?(?:slightly )?(low|high|above|below|behind)\b(?: angle)?(.*)$/i))) t = ({ low: 'from below', high: 'from above' }[m[1].toLowerCase()] || 'from ' + m[1].toLowerCase()) + m[2];
+    else if (multi) { /* 누구 이야기인지 남겨야 함 */ }
+    else if ((m = t.match(/^(?:her|his|their) (?:outfit|attire|clothing|clothes|ensemble|costume|look) (?:consists? of|includes?|features?|is) (?=an? )(.+)$/i))) t = strip(m[1]);
+    else if ((m = t.match(new RegExp('^(?:her|his|their|the) (' + BODY + ') (?:is|are|appears?|looks?) (?!not\\b)(.+)$', 'i')))) {
+      const k = m[2].search(/, | with /), head = k < 0 ? m[2] : m[2].slice(0, k), left = k < 0 ? '' : m[2].slice(k);
+      // 꾸밈말뿐일 때만 앞으로 옮김: 'long and red' → long red hair.  'hidden behind …' · 'full of …' 는 is 만 뺌
+      if (/^(?:(?!a\b|an\b|the\b|not\b|full\b)[a-z-]+)(?:(?:, and| and|,)? (?!of\b|in\b|on\b|to\b|by\b|as\b|behind\b|hair\b|eyes\b)[a-z-]+){0,3}$/i.test(head) && !new RegExp('\\b' + PART2 + '\\b', 'i').test(head)) t = adjs(head) + ' ' + m[1] + left;
+      else if (new RegExp('^(?:(?:slightly|partially|neatly|loosely|half) )?' + PART2 + '\\b', 'i').test(head)) t = m[1] + ' ' + m[2];
+    } else {
+      const own = new RegExp('^' + WHO + ' (?:has|have) (?:no|her|his|their)\\b', 'i').test(t); // 'has no hat' · 'has her back to the viewer'
+      if (!own) t = t.replace(new RegExp('^' + WHO + ' (?:also )?(?:has|have|possesses|sports) ', 'i'), '');
+      t = t.replace(new RegExp('^' + WHO + ' (?:is |are )?(?:also )?(?:wearing|wears|dressed in|clad in|attired in) ', 'i'), '')
+        .replace(new RegExp('^' + WHO + ' (?:is|are) (?=[a-z]+ing\\b)', 'i'), '')
+        .replace(new RegExp('^' + WHO + ' ' + VP + '\\b', 'i'), (x, v) => PRON[v.toLowerCase()])
+        .replace(new RegExp('^((?:an? |the )(?:(?!(?:has|have|is|are|and|that|which|who|wears) )[a-z-]+,? ){0,7}?(?!(?:has|have|is|are|and|that|which|who|wears) )[a-z-]+) (?:is )?' + V + '\\b', 'i'), (x, w, v) => w + ' ' + VERBS[v.toLowerCase()])
+        .replace(/^(the (?:[a-z-]+ ){0,2}[a-z]{2,15}) (?:is|are) (?=(?:wearing|sitting|standing|holding|lying|running|sleeping|painted|lined|covered|made|filled|surrounded|illuminated|lit)\b)/i, '$1 ');
+    }
+    if (!multi) { // 뒤 절의 주어도 걷음
+      t = t.replace(new RegExp(',? and (?:she |he |they )?(?:is |are )?(?:has |have |wears |wearing )?(?:an? |her |his )(?=(?:[a-z-]+ ){0,4}' + PIECE + '\\b)', 'gi'), ', ')
+        .replace(new RegExp(',? (?:and )?(?:her|his) (' + BODY + ') (?:is|are) (?=(?:slightly |partially )?' + PART2 + '\\b)', 'gi'), ', $1 ')
+        .replace(/, (?:and )?(?:she|he) (?:is|are) (?=[a-z]+ing\b)/gi, ', ').replace(/,? while (?=[a-z]+ing\b)/gi, ', ')
+        .replace(new RegExp('\\b(' + PIECE + ') (?:rests?|sits?|hangs?|lies) (?=around|on|at|across|against)', 'gi'), '$1 ');
+    }
+    t = t.replace(/ in (?:the )?center of the (?:image|frame|composition)/gi, '').replace(/ to the scene\b/gi, '');
+    if (t === src) return src;
+    t = t.split(/,+ */).map((x) => (multi ? x.trim().replace(/^and /i, '') : strip(x.trim()))).filter(Boolean).join(', ').replace(/\s+/g, ' ');
+    if (!name) t = t.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
+    t = t.replace(/[\s,;]+$/, '');
+    // 말이 잘려 어색해진 결과는 버림
+    if (!t || /\b(?:is|are|a|an|the|of|with|and|to|in|her|his)$/i.test(t) || t.split(' ').length < 2) return src;
+    return t;
+  }
+  // 문장 찾기: 마침표로 끝나고, 낱말이 5개 넘고, 문장다운 말이 있는 것만
+  const ISSENT = /\b(?:is|are|was|has|have|this|she|he|they|her|his|wears?|wearing|stands?|sits?|holds?|features?|shows?|depicts?|gazes?|looks?|smiles?|fills?|creates?|creating|frames?|glows?|the|with)\b/i;
+  function sentences(s, end) {
+    const out = [];
+    let at = 0;
+    for (const line of s.slice(0, end).split('\n')) {
+      if (!/::|\|/.test(line)) {
+        // 줄임말 · 소수점 · 따옴표 안의 마침표에서는 안 자름
+        const flat = line.replace(/\b(?:Mr|Mrs|Ms|Dr|St|vs|etc|e\.g|i\.e)\./gi, (x) => x.replace(/\./g, '_')).replace(/\d\.\d/g, (x) => x.replace('.', '_')).replace(/["“][^"”]*["”]/g, (x) => x.replace(/[.!?]/g, '_'));
+        const re1 = /[^.!?]+[.!?]+(?=\s|$)/g;
+        for (let m; (m = re1.exec(flat));) {
+          const lead = m[0].match(/^\s*(?:[-*•] |\d+[.)] )?(?:\*\*[^*]{2,24}\*\*:? ?)?/)[0].length, from = at + m.index + lead, to = at + m.index + m[0].length, text = s.slice(from, to);
+          if (/["“”⟦⟧{}[\]%*]/.test(text) || /[^\x00-\x7f‘’–—]/.test(text)) continue;
+          if (text.length < 700 && text.split(/\s+/).length >= (/^(?:she|he|they|her|his|their)\b/i.test(text) ? 4 : 5) && ISSENT.test(text) && /[a-z]{2}[.!?]+$/i.test(text)) out.push([from, to, text]);
+        }
+      }
+      at += line.length + 1;
+    }
+    return out;
+  }
+
   /* ---------- 분위기만 말하는 표현 ---------- */
   const MOOD = /\b(beauty|elegance|charm|aura|presence|purity|sanctity|grace|divinity|allure|femininity|majesty|perfection)$/;
   const REAL = /\b(dark|evil|black|sleeping|american|sign|reads?|magic|energy|cloth|a|an|the)\b/; // 실제로 그려지는 것일 수 있음
@@ -210,6 +320,15 @@
     if (commaFixed !== P.src) add({ kind: 'comma', on: true, why: '쉼표가 겹치거나 띄어쓰기가 들쭉날쭉한 곳만 고쳐요. 태그는 그대로예요', title: '겹친 쉼표 · 띄어쓰기 다듬기' });
     const blanks = (P.src.slice(0, P.end).replace(/\s+$/, '').match(/\n[ \t]*(?=\n)/g) || []).length;
     if (blanks) add({ kind: 'blank', on: false, why: '빈 줄은 NovelAI 에 줄바꿈 두 번(\\n\\n)으로 들어가요. 보기 좋게 나눠 둔 거면 그대로 둬도 괜찮아요', title: `빈 줄 ${blanks}개 없애기`, n: blanks });
+
+    // 문장으로 쓴 것
+    const multi = P.sents.length > 0 && isMulti(P.src);
+    for (const [a, b, text] of P.sents) {
+      const t = prose(text, multi);
+      if (t.length >= text.length - 1) continue; // 마침표만 빠진 것은 줄인 게 아님
+      const cutw = t ? '' : '분위기만 말하는 문장이라 무엇을 그릴지는 안 나와 있어요. ';
+      add({ kind: 'sentence', on: false, title: t ? '문장 → 짧은 표현' : '분위기만 말하는 문장 빼기', why: t ? 'V5 는 문장도 알아들어요. 다만 주어 · 머리말 · 분위기 꼬리말은 토큰만 쓰는 편이라, 그릴 것만 남겨요. 문장이 알려 주던 관계가 빠지지 않았는지 보고 고르세요' : cutw + '효과가 없다고 확인된 건 아니니, 같은 시드로 비교해 보세요', from: [text], to: t, span: [a, b, t] });
+    }
 
     // 2) 숫자 없는 ::태그:: → 강조가 안 걸림
     if (P.stray.length) {
@@ -389,6 +508,7 @@
     for (const o of picked) {
       o.remove.forEach((i) => rm.add(i));
       Object.assign(rep, o.replace); Object.assign(wt, o.weight);
+      if (o.span) { const [a, b, t] = o.span, m = P.src.slice(b).match(/^[ \t]*/)[0].length; ed.push([a, b + m, t ? t + (/^[ \t]*\S/.test(P.src.slice(b).split('\n')[0]) ? ', ' : P.src.slice(b).trim() ? ',' : '') : MARK]); }
       if (o.stray) stray = true;
       if (o.glued) for (const i of P.glued) ed.push([i, i, ' ']);
       if (o.kind === 'comma') comma = true;

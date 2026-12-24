@@ -6786,7 +6786,12 @@ button:hover{background:rgba(255,255,255,.15)}`;
         src = now; A = T.analyze(src); on = new Set(A.list.filter((o) => o.on).map((o) => o.id)); draw();
         toast('그 사이 내용이 바뀌어서 다시 찾았어요', 'info'); return;
       }
-      const t = out(), n = on.size;
+      const t = out(), n = on.size, more = A.list.some((o) => o.kind === 'sentence' && on.has(o.id)) ? T.analyze(t) : null;
+      if (more && more.list.length) { // 문장을 줄이고 나면 태그 규칙이 새로 찾는 게 있음 → 창을 닫지 않고 이어서
+        if (set(t) === false) { toast('칸에 넣지 못했어요', 'err'); close(); return; }
+        src = get(); A = T.analyze(src); on = new Set(A.list.filter((o) => o.on).map((o) => o.id)); draw(); v.querySelector('.vb').scrollTop = 0;
+        toast('문장을 줄였어요 · 겹치는 표현을 이어서 찾았어요', 'ok'); return;
+      }
       close();
       if (set(t) === false) toast('칸에 넣지 못했어요', 'err'); else toast(`${n}가지를 정리했어요 · Ctrl+Z 로 되돌리기`, 'ok');
     });
@@ -7205,12 +7210,13 @@ button:hover{background:rgba(255,255,255,.15)}`;
   /* ---------- 새 기능 알림: 버전이 바뀐 뒤 처음 열면 한 번 토스트 ----------
    * 저장: chrome.storage.local 'seenVersion'. 다음 업데이트 때는 WHATS_NEW 의 버전 · 내용만 바꾸면 됨 */
   const WHATS_NEW = {
-    ver: '1.13.0',
+    ver: '1.13.1',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     // 짧게: 버전마다 눈에 띄는 것만 한두 줄 (자잘한 수정은 '그 밖에 N가지'로 묶음)
     notes: [
+      ['1.13.1', ['프롬프트 정리: GPT 가 써 준 긴 문장도 그릴 것만 남겨 짧게 줄여요']],
       ['1.13.0', ['프롬프트 정리: 겹치는 태그 · 긴 표현 · 센 가중치를 찾아서 이유와 함께 보여 주고, 고른 것만 바꿔요 (프롬프트 칸의 정리 버튼)', '치환어의 칸 내용 가져오기에서 줄바꿈이 두 번 들어가던 문제 수정']],
       ['1.12.1', ['NovelAI 칸에서 복사해 붙여넣으면 줄바꿈이 두 번 들어가던 문제 수정']],
       ['1.12.0', ['노션 꾸미기: 그림을 갤러리 메뉴판으로, 그림체 · 네거티브는 따로 두거나 빼고, 카드 고치기 · 지우기까지 (스튜디오 → 노션)', "확장을 새로고침할 때마다 '지금 크기 저장' 버튼이 늘어나던 문제 수정", '골라서 저장: 날짜가 바뀌면 폴더 날짜도 알아서 오늘로']],
