@@ -983,7 +983,7 @@
 [data-nf-popt="1"] > :not([data-nf-popt-row]){height:auto!important;min-height:0!important;padding:0!important;margin:0!important;align-items:center!important}
 [data-nf-popt="1"] > :not([data-nf-popt-row]) > *{margin:0!important}
 .nf-bp-modewrap{display:inline-flex;align-items:center;gap:2px;padding:2px;margin-left:auto;border-radius:999px;background:rgba(0,0,0,.32);border:1px solid rgba(255,255,255,.10);flex:none}
-.nf-bp-modewrap button{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;height:22px;padding:0 8px;border-radius:999px;font-family:inherit;font-size:11.5px;font-weight:700;line-height:1;white-space:nowrap;color:rgba(248,236,239,.6);transition:background .15s ease,color .15s ease,border-color .15s ease}
+.nf-bp-modewrap button{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;height:22px;padding:0 6px;border-radius:999px;font-family:inherit;font-size:11.5px;font-weight:700;line-height:1;white-space:nowrap;color:rgba(248,236,239,.6);transition:background .15s ease,color .15s ease,border-color .15s ease}
 .nf-bp-modewrap button:hover{color:rgb(248,236,239);background:rgba(255,255,255,.08)}
 .nf-bp-modewrap button.on{color:rgb(245,243,194);background:rgba(245,243,194,.18);box-shadow:inset 0 0 0 1px rgba(245,243,194,.42)}
 .nf-bp-modewrap[data-nf-bpk="uc"] button.on{color:#ffb0b0;background:rgba(255,115,115,.18);box-shadow:inset 0 0 0 1px rgba(255,115,115,.44)}
@@ -3108,7 +3108,7 @@ svg{flex:none;width:18px;height:18px}
     const box = clBox();
     const card = box && cardsOf(box)[i];
     if (!card) return false;
-    cmSrc(c);
+    if (cmRemember(c)) cmSaveSoon();
     await cmWaitMacros(c.src, c.ucSrc);
     if (!clField(i + 1, false, card)) await cmEnsureCardOpen(card);
     const a = clField(i + 1, false, card), b = clField(i + 1, true, card);
@@ -3122,9 +3122,10 @@ svg{flex:none;width:18px;height:18px}
     if (!CM.dirty.size) return;
     const ids = [...CM.dirty];
     CM.dirty.clear();
-    clSave();
     const L = cmLib();
     const activeIds = ids.filter((id) => L.active.includes(id));
+    L.chars.forEach((c) => { if (activeIds.includes(c.id)) cmRemember(c); });
+    clSave();
     if (!activeIds.length) return;
     if (syncImmediate) {
       const box = clBox();
@@ -3199,10 +3200,51 @@ svg{flex:none;width:18px;height:18px}
    * 스크롤 줄이기에선 원래 칸이 안 보여서, 모르고 목록의 캐릭터를 켜고 끄면 불러온 칸이 지워지거나 덮어써졌음 → 먼저 목록으로 들여옴
    * · 확장이 쓴 뒤 2초 안의 변화, 목록에 있는 내용, 다른 탭이 목록을 바꾼 경우는 NovelAI 가 바꾼 게 아님
    * · 1.2초 동안 그대로일 때만 (불러오는 도중에 담지 않게) */
+  // 같은 캐릭터인지 알아보기 — 띄어쓰기 · 빈 쉼표 차이는 같은 것으로 봄
+  const cmLoose = (t) => String(t || '').normalize('NFC').split(/[,\n]/).map((x) => x.replace(/[\s\u200b]+/g, ' ').trim()).filter(Boolean).join(',');
+  const cmSig = (src, uc) => { let h = 5381; const t = cmLoose(src) + '\u0001' + cmLoose(uc); for (let i = 0; i < t.length; i++) h = (Math.imul(h, 33) ^ t.charCodeAt(i)) >>> 0; return h.toString(36); };
+  // 캐릭터마다 NovelAI 칸에 넣었던 글의 지문(최근 40개)을 기억 → 새로고침 뒤 NovelAI 가 되살린 예전 글을 새 캐릭터로 착각하지 않음
+  function cmRemember(c) {
+    cmSrc(c);
+    if (!cmLoose(c.src) && !cmLoose(c.ucSrc)) return false;
+    const k = cmSig(c.src, c.ucSrc), h = c.h || [];
+    if (h[h.length - 1] === k) return false;
+    c.h = h.filter((x) => x !== k).concat(k).slice(-40);
+    return true;
+  }
+  const cmWords = (t) => new Set(String(t || '').toLowerCase().split(/[^\p{L}\p{N}⟦⟧]+/u).filter(Boolean));
+  function cmAlike(a, b) { // 낱말이 얼마나 겹치나 (0~1)
+    const x = cmWords(a), y = cmWords(b);
+    if (!x.size || !y.size) return 0;
+    let n = 0; x.forEach((w) => { if (y.has(w)) n++; });
+    return n / Math.max(x.size, y.size);
+  }
+  // 그림 등에서 저절로 담긴 뒤 손대지 않은 캐릭터 (고치거나 이름 · 폴더 · 색을 바꾸면 보통 캐릭터가 됨)
+  const cmAutoKey = (c) => [c.name || '', c.gender || 'Other', cmSig(cmSrc(c).src, c.ucSrc)].join('|');
+  const cmIsAuto = (c) => !!c.auto && !c.folder && !c.color && c.auto === cmAutoKey(c);
+  /* 미분류에 복제된 것 찾기: 이름이 같고 내용이 거의 같은(또는 내용이 완전히 같은) 캐릭터가 폴더에 있거나 미분류에 먼저 있을 때 */
+  function cmFindDups(L) {
+    const out = [];
+    L.chars.forEach((x, i) => {
+      if (x.folder || x.color) return;
+      cmSrc(x);
+      if (!cmLoose(x.src)) return;
+      const y = L.chars.find((o, j) => o !== x && (o.folder || j < i) && !out.some((d) => d.x === o) && o.name === x.name && (o.gender || 'Other') === (x.gender || 'Other') && cmAlike(cmSrc(o).src, x.src) >= 0.6);
+      if (y) out.push({ x, y });
+    });
+    return out;
+  }
+  function cmDropDups(L, list) {
+    const to = new Map(list.map((d) => [d.x.id, d.y.id]));
+    const fix = (ids) => [...new Set((ids || []).map((id) => to.get(id) || id))];
+    L.chars = L.chars.filter((c) => !to.has(c.id));
+    L.active = fix(L.active);
+    (L.sets || []).forEach((st) => { st.ids = fix(st.ids); });
+  }
   const cmTextKey = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
   let cmWatchT = 0;
   function cmWatchNative(box) {
-    if (!box || CM.syncing || CM.writing || CM.dirty.size || !isActive()) return;
+    if (!box || CM.syncing || CM.writing || CM.dirty.size || fieldRestore || !isActive()) return; // fieldRestore: 생성하느라 치환어를 잠깐 펼쳐 둔 중
     const cards = cardsOf(box);
     if (!cards.length) return;
     const now = [];
@@ -3229,36 +3271,58 @@ svg{flex:none;width:18px;height:18px}
     const L = cmLib();
     const cards = box ? cardsOf(box) : [];
     if (!cards.length) return false;
-    const used = new Set(), next = [];
-    let created = 0, needFill = false;
+    // 화면이 막 열렸을 땐(NovelAI 가 칸을 늦게 되살리기도 함) 예전 글이 남아 있을 수 있음. 그 뒤의 변화는 그림 불러오기 등 → 있는 그대로 받음
+    const fresh = !strict || Date.now() - (CM.mountAt || 0) < 8000;
+    const used = new Set(), next = [], was = new Set(L.active);
+    let created = 0, needFill = false, edited = false;
     cards.forEach((card, i) => {
       if (ctBtn(card, 'small_cross')) return; // 꺼 둔 칸은 '사용 중'에서 뺌 (cmImport 와 같은 규칙)
-      const src = pmToSrc(clField(i + 1)), ucSrc = pmToSrc(clField(i + 1, true));
+      const fU = clField(i + 1, true);
+      const src = pmToSrc(clField(i + 1)), ucSrc = pmToSrc(fU);
       const inp = card.firstElementChild && card.firstElementChild.querySelector('input');
-      const nm = (inp && inp.value.trim()) || `캐릭터 ${i + 1}`;
+      const own = inp ? inp.value.trim() : '', nm = own || `캐릭터 ${i + 1}`;
+      const slot = L.chars.find((x) => x.id === L.active[next.length] && !used.has(x.id));
+      const take = (c) => { used.add(c.id); next.push(c.id); };
       // 아직 '⌜macro:…⌟' 로만 보이는(덜 그려진) 칸이면 그 자리 '사용 중'을 그대로 둠
-      if (macroRawRe.test(src) || macroRawRe.test(ucSrc)) {
-        const k0 = L.chars.find((x) => x.id === L.active[next.length] && !used.has(x.id));
-        if (k0) { used.add(k0.id); next.push(k0.id); return; }
-      }
-      const same = (x) => x && !used.has(x.id) && macroRawToSrc(cmSrc(x).src) === src && macroRawToSrc(cmSrc(x).ucSrc || '') === (ucSrc || '');
+      if (slot && (macroRawRe.test(src) || macroRawRe.test(ucSrc))) { take(slot); return; }
       // 빈 칸(아직 그려지는 중이거나 방금 더한 칸)은 그 자리의 '사용 중' 캐릭터를 그대로 둠 → 아래에서 내용을 채움
-      const keep = !src && !ucSrc ? L.chars.find((x) => x.id === L.active[next.length] && !used.has(x.id)) : null;
-      if (keep) { needFill = true; used.add(keep.id); next.push(keep.id); return; }
-      let c = L.chars.find((x) => x.id === L.active[next.length] && same(x)) || L.chars.find((x) => same(x) && x.name === nm) || L.chars.find(same);
-      if (!c) { c = { id: clId(), folder: '', name: nm, gender: charGender(card), src, ucSrc, t: Date.now() }; L.chars.push(c); created++; }
-      used.add(c.id); next.push(c.id);
+      if (slot && !src && !ucSrc) { needFill = true; take(slot); return; }
+      const pickBy = (ok) => (slot && ok(slot) ? slot : null) || L.chars.find((x) => !used.has(x.id) && x.name === nm && ok(x)) || L.chars.find((x) => !used.has(x.id) && ok(x));
+      const s0 = cmLoose(src), u0 = cmLoose(ucSrc);
+      // 네거티브 칸이 접혀 있어 못 읽을 땐 프롬프트만 비교 (예전엔 비었다고 보고 다른 캐릭터로 여겼음)
+      let c = pickBy((x) => cmLoose(macroRawToSrc(cmSrc(x).src)) === s0 && (!fU || cmLoose(macroRawToSrc(x.ucSrc || '')) === u0));
+      if (c) { take(c); return; }
+      if (fresh) {
+        // 예전에 이 캐릭터에 적었던 글 = NovelAI 가 되살린 옛 내용 → 목록 쪽이 최신
+        const k = cmSig(src, ucSrc);
+        c = pickBy((x) => (x.h || []).includes(k));
+        if (c) { needFill = true; take(c); return; }
+        const kin = (x) => (own ? x.name === own : x === slot) && cmAlike(cmSrc(x).src, src) >= 0.6;
+        c = pickBy(kin);
+        // 스크롤 줄이기를 꺼 둔 동안 NovelAI 칸에서 고친 것 → 같은 캐릭터에 반영
+        if (c && L.released) { c.src = src; if (fU) c.ucSrc = ucSrc; delete c.html; delete c.ucHtml; c.t = Date.now(); edited = true; take(c); return; }
+        if (c && !c.h) { needFill = true; take(c); return; } // 아직 지문이 없던 캐릭터 (이 버전으로 처음 연 때)
+      }
+      c = { id: clId(), folder: '', name: nm, gender: charGender(card), src, ucSrc, t: Date.now() };
+      c.auto = cmAutoKey(c);
+      L.chars.push(c); created++; take(c);
     });
     // NovelAI 가 칸을 아직 다 안 그렸을 수 있음 → 칸 수보다 많은 '사용 중'은 버리지 않고 뒤에 그대로 둠 (모자란 칸은 아래에서 채움)
     const rest = strict ? [] : L.active.slice(cards.length).filter((id) => !used.has(id) && L.chars.some((x) => x.id === id));
     if (rest.length) { next.push(...rest); needFill = true; }
     // 칸이 전부 꺼져 있는 등으로 하나도 못 맞췄으면 '사용 중'을 비우지 않음
     if (!next.length && L.active.length) return false;
-    let changed = created || next.join() !== L.active.join();
+    let changed = created || edited || next.join() !== L.active.join();
     if (changed) { L.active = next.slice(0, MAX_CHARS); L.imported = true; }
+    // 바로 전에 불러왔다가 손대지 않고 바뀐 임시 캐릭터는 쌓아 두지 않음
+    if (created) {
+      const inSet = new Set((L.sets || []).flatMap((st) => st.ids || []));
+      L.chars = L.chars.filter((c) => !(was.has(c.id) && !L.active.includes(c.id) && !inSet.has(c.id) && cmIsAuto(c) && !String(CM.edit).startsWith(c.id)));
+    }
     if (cmDedupe(L)) changed = true;
+    L.chars.forEach((c) => { if (L.active.includes(c.id) && cmRemember(c)) changed = true; });
     if (changed) clSave();
-    if (created) toast(`NovelAI 캐릭터 칸 ${created}개를 목록에 새로 담았어요`, 'ok', 2600);
+    if (created) toast(`NovelAI 캐릭터 칸 ${created}개를 임시로 담았어요 · 고치거나 폴더로 옮기면 계속 남아요`, 'ok', 3200);
     if (needFill) setTimeout(() => { if (!CM.syncing) cmSync(); }, 600);
     return !!changed;
   }
@@ -3272,9 +3336,15 @@ svg{flex:none;width:18px;height:18px}
     const key = (c) => [c.name || '', c.gender || 'Other', cmSrc(c).src || '', cmSrc(c).ucSrc || '', c.folder || ''].join('\u0001');
     const first = new Map(), drop = new Map();
     [...L.chars].sort((a, b) => (+a.t || 0) - (+b.t || 0)).forEach((c) => { const k = key(c); if (first.has(k)) drop.set(c.id, first.get(k).id); else first.set(k, c); });
+    // 폴더에 넣어 둔 것과 이름 · 성별 · 내용이 완전히 같은 미분류 복제본도 정리
+    const noF = (c) => key(Object.assign({}, c, { folder: '' })), inF = new Map();
+    L.chars.forEach((c) => { if (c.folder && !drop.has(c.id) && !inF.has(noF(c))) inF.set(noF(c), c); });
+    L.chars.forEach((c) => { if (!c.folder && !c.color && cmLoose(c.src) && !drop.has(c.id) && inF.has(noF(c))) drop.set(c.id, inF.get(noF(c)).id); });
     if (drop.size) {
+      const to = (id) => { while (drop.has(id)) id = drop.get(id); return id; };
+      (L.sets || []).forEach((st) => { st.ids = [...new Set((st.ids || []).map(to))]; });
       L.chars = L.chars.filter((c) => !drop.has(c.id));
-      L.active = [...new Set(L.active.map((id) => drop.get(id) || id))];
+      L.active = [...new Set(L.active.map(to))];
       ch = true;
     }
     return ch;
@@ -3566,7 +3636,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     const groups = [...L.folders.map((f) => [f.id, f.name]), ['', '미분류']];
     return `<div class="ch${on ? ' on' : ''}${open ? ' open' : ''}" data-id="${c.id}" data-where="${inFolder ? 'f' : 'a'}"${ccStyle(c.color)}>
       <div class="cr" data-a="edit" draggable="true"><span class="hdl" title="끌어서 순서 · 폴더 옮기기">${CI.grip}</span>${on ? `<span class="num" title="NovelAI 캐릭터 ${L.active.indexOf(c.id) + 1}번">${L.active.indexOf(c.id) + 1}</span>` : ''}<span class="gd" title="${c.gender || 'Other'}">${G_ICON[c.gender || 'Other']}</span>
-        <span class="cn"><b>${esc(c.name)}</b><small>${esc(srcPlain(c.src).replace(/\s+/g, ' ').slice(0, 90)) || '(비어 있음)'}</small></span>
+        <span class="cn"${cmIsAuto(c) ? ' title="NovelAI 에서 불러온 임시 캐릭터 · 고치거나 폴더로 옮기면 계속 남아요"' : ''}><b>${esc(c.name)}</b><small>${cmIsAuto(c) ? '임시 · ' : ''}${esc(srcPlain(c.src).replace(/\s+/g, ' ').slice(0, 90)) || '(비어 있음)'}</small></span>
         <button class="eye${on ? ' on' : ''}" data-a="eye" title="${on ? '생성에 넣는 중 · 누르면 뺌' : '생성에 넣기'}">${on ? CI.eye : CI.eyeOff}</button></div>
       ${open ? `<div class="ed${CM.justEdit === c.id ? ' anim' : ''}">
         <div class="r"><input class="nm" data-f="name" value="${esc(c.name)}" placeholder="이름" spellcheck="false">
@@ -3597,6 +3667,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     const hit = (c) => !q || c.name.toLowerCase().includes(q) || (cmSrc(c).src || '').toLowerCase().includes(q);
     L.chars.forEach((c) => { if (c.folder && !L.folders.some((f) => f.id === c.folder)) c.folder = ''; });
     const groups = [...L.folders.map((f) => ({ id: f.id, name: f.name })), { id: '', name: '미분류' }];
+    const dups = cmFindDups(L);
     const folders = groups.map((g) => {
       const list = L.chars.filter((c) => (c.folder || '') === g.id && hit(c));
       const all = L.chars.filter((c) => (c.folder || '') === g.id).length;
@@ -3606,7 +3677,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       const anim = open && CM.justFold === g.id ? ' anim' : '';
       const fcol = g.id ? (L.folders.find((f) => f.id === g.id) || {}).color : L.unColor;
       const fst = fcol ? ` style="--fc:${esc(fcol)}"` : '';
-      return `<div class="fd${open ? ' open' : ''}" data-fid="${g.id}" data-a="fold"${fst}${g.id ? ' draggable="true" title="끌어서 폴더 순서 바꾸기"' : ''}><span class="chev">${IC.right}</span><span class="fi">${IC.folder}</span><span class="fn">${esc(g.name)}</span><span class="fc">(${all})</span><span class="g"></span>
+      return `<div class="fd${open ? ' open' : ''}" data-fid="${g.id}" data-a="fold"${fst}${g.id ? ' draggable="true" title="끌어서 폴더 순서 바꾸기"' : ''}><span class="chev">${IC.right}</span><span class="fi">${IC.folder}</span><span class="fn">${esc(g.name)}</span><span class="fc">(${all})</span>${g.id === '' && dups.length ? `<button class="mini" data-a="dups" title="폴더에 있거나 먼저 만든 것과 거의 같은 캐릭터">복제 정리 ${dups.length}</button>` : ''}<span class="g"></span>
         <button class="ib fcol" data-a="colf" title="폴더 색 바꾸기"><span class="colb" style="--sw:${esc(fcol || 'transparent')}"></span></button>
         <span class="fa">${g.id ? `<button class="ib" data-a="renf" title="폴더 이름">${IC.pen}</button><button class="ib" data-a="delf" title="폴더 지우기">${IC.del}</button>` : ''}</span></div>
         ${open && list.length ? `<div class="kids${anim}"${fst}>${list.map((c) => cmRow(c, 0, true)).join('')}</div>` : ''}`;
@@ -3801,9 +3872,25 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       L.chars.forEach((x) => { if (x.folder === f.id) x.folder = ''; });
       L.folders = L.folders.filter((x) => x.id !== f.id);
       clSave(); cmRender();
+    } else if (a === 'dups') {
+      e.stopPropagation();
+      const list = cmFindDups(L);
+      if (!list.length) { cmRender(); return; }
+      const tg = (t) => cmLoose(t).split(',').filter(Boolean);
+      const cut = (arr) => arr.slice(0, 3).join(', ').slice(0, 60) + (arr.length > 3 ? ` 외 ${arr.length - 3}개` : '');
+      const line = ({ x, y }) => {
+        const p = tg(x.src), q = tg(y.src), only = p.filter((t) => !q.includes(t)), miss = q.filter((t) => !p.includes(t));
+        return `· ${x.name} — ${only.length ? `지울 쪽에만: ${cut(only)}` : miss.length ? `남는 쪽에만: ${cut(miss)}` : cmLoose(x.ucSrc) === cmLoose(cmSrc(y).ucSrc) ? '내용이 같아요' : '네거티브만 달라요'}`;
+      };
+      if (!await uiConfirm(`미분류에 복제된 캐릭터 ${list.length}개를 지울까요?\n원래 캐릭터는 남고, 되돌릴 수는 없어요.\n\n${list.slice(0, 8).map(line).join('\n')}${list.length > 8 ? `\n외 ${list.length - 8}개` : ''}`)) return;
+      const act = L.active.join();
+      cmDropDups(L, list.filter((d) => L.chars.includes(d.x) && L.chars.includes(d.y)));
+      clSave(); cmRender();
+      if (L.active.join() !== act) cmSync();
+      toast(`복제된 캐릭터 ${list.length}개를 지웠어요`, 'ok', 1800);
     } else if (a === 'dup' && c) {
       const d = Object.assign({}, cmSrc(c), { id: clId(), name: c.name + ' 복사', t: Date.now() });
-      delete d.html; delete d.ucHtml;
+      delete d.html; delete d.ucHtml; delete d.h; delete d.auto;
       L.chars.push(d); CM.edit = d.id + ':f';
       clSave(); cmRender();
     } else if (a === 'delc' && c) {
@@ -4757,7 +4844,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     if (!CM.host) { cmBuild(); cmImport(); ckAsk(); }
     // 처음 붙을 때: NovelAI 칸에 이미 있는 내용이 목록과 다르면 덮어쓰지 않고 목록으로 들여옴 (스크롤 줄이기를 켜는 순간 캐릭터 프롬프트가 사라지던 문제)
     if (!CM.adopted && !CM.syncing) {
-      CM.adopted = true;
+      CM.adopted = true; CM.mountAt = Date.now();
       if (cmAdoptNative(box)) CM.el.innerHTML = '';
       if (cmLib().released) { cmLib().released = false; clSave(); }
     }
@@ -4772,6 +4859,7 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
     if (Object.keys(L.chips).length !== n0) clSave();
   }
   function cmUnmount() {
+    if (S.compactUI === false) CM.adopted = false; // 다시 켤 때 그동안 NovelAI 칸에서 고친 것을 같은 캐릭터에 맞춤
     if (CM.host) CM.host.remove();
     document.querySelectorAll('[data-nf-cm]').forEach((b) => b.removeAttribute('data-nf-cm'));
   }
@@ -5152,6 +5240,14 @@ select{all:unset;box-sizing:border-box;cursor:pointer;height:30px;padding:0 10px
       peRefreshHighlights();
     }
   }
+  // 그림 크게 보기 · 탭 고르기 창도 Esc 로 닫힘 (예전엔 뒤의 캐릭터 · 청크 시트가 대신 닫혔음)
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !UI.open || !isActive() || !root || document.getElementById('nai-folio-dialog')) return;
+    const v = root.querySelector('.viewer:not(.savesheet)');
+    if (!v || (v.classList.contains('tidy') && !v.classList.contains('cfg'))) return; // 정리 창은 스스로 닫힘
+    e.preventDefault(); e.stopImmediatePropagation();
+    v.remove(); renderTab();
+  }, true);
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !LAY.sec || !isActive() || S.compactUI === false) return;
     if (editableRoot(e.composedPath()[0])) return;
@@ -5657,8 +5753,10 @@ button:hover i{opacity:.6}button i:hover{opacity:1!important;background:rgba(255
   async function openSaveSheet(it) {
     if (!it) { toast('아직 이번 접속에서 생성한 그림이 없어요', 'info'); return; }
     // 패널이 닫혀 있다가 이 창 때문에 열린 거면, 저장 · 닫기 때 패널도 같이 닫음
-    const autoOpened = !UI.open;
-    if (autoOpened) togglePanel(true);
+    const tdOpen = root.querySelector('.viewer.tidy:not(.cfg)');
+    const autoOpened = !UI.open || !!(tdOpen && !tdOpen.__wasOpen); // 정리 창 때문에 열려 있던 패널도 끝나면 닫음
+    if (!UI.open && tdOpen) tdOpen.remove();
+    if (!UI.open) togglePanel(true);
     const pnl = root.querySelector('.panel');
     pnl.querySelectorAll('.viewer').forEach((v) => v.remove());
     const v = document.createElement('div');
@@ -6126,7 +6224,8 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
 .savesheet .vf kbd{font:500 10px/1 "IBM Plex Mono",Consolas,monospace;padding:1px 4px;border:1px solid var(--on-line);margin-left:2px}
 .viewer.tidy .vb{display:flex;flex-direction:column;gap:8px;scrollbar-width:thin;scrollbar-color:var(--scroll) transparent}.viewer.tidy .lbl{margin:4px 0 0}
 .tdo{display:block;cursor:pointer}.tdo:hover{border-color:var(--line2)}.tdo .hi-top{margin-bottom:0}.tdo .hi-top b{font-family:var(--serif);font-size:13px}
-.tdo .txt{margin:6px 0 0 41px;cursor:pointer}.tdo s{color:var(--bad);text-decoration-color:var(--bad-line)}.tdo ins{color:var(--acc);text-decoration:none;font-weight:600}.viewer.tidy .arr{color:var(--dim);margin:0 6px}
+.tdo .txt{margin:6px 0 0 41px;cursor:pointer}.tdo s{color:var(--bad);text-decoration-color:var(--bad-line)}.tdo ins{color:var(--acc);text-decoration:none;font-weight:600}.clash{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.clash .btn{font-family:var(--mono)}.clash .btn.cut{color:var(--bad);border-color:var(--bad-line);text-decoration:line-through}
+.viewer.tidy .arr{color:var(--dim);margin:0 6px}
 .viewer.tidy .card .txt{cursor:text;user-select:text}
 .viewer .vf{display:flex;gap:4px;padding:10px 12px;border-top:1.5px solid var(--line2);flex-wrap:wrap}
 .dead{display:flex;align-items:center;gap:8px;padding:8px 10px 8px 14px;background:var(--bad-bg);border-bottom:1px dashed var(--bad);color:var(--bad);font-family:var(--serif);font-size:12.5px}
@@ -6349,10 +6448,11 @@ kbd{font:500 10.5px/1 var(--mono);padding:2px 5px;border-radius:2px;background:v
   }
   // 패널에 넣을 칸 고르기: 켜고 끄기 · 순서 바꾸기
   function openTabCfg() {
+    if (root.querySelector('.viewer.savesheet')) { toast('저장하던 창을 먼저 닫아 주세요', 'info', 1800); return; }
     const pnl = root.querySelector('.panel');
     pnl.querySelectorAll('.viewer').forEach((x) => x.remove());
     const v = document.createElement('div');
-    v.className = 'viewer tidy';
+    v.className = 'viewer tidy cfg';
     let on = tabIds(), list = on.concat(ALL_TABS.map((t) => t[0]).filter((id) => !on.includes(id)));
     const draw = () => {
       v.innerHTML = `<div class="vh"><span class="grow nm">패널에 넣을 칸</span><button class="ib" data-v="close" title="닫기">${icon('x')}</button></div>
@@ -6805,7 +6905,8 @@ button:hover{background:rgba(255,255,255,.15)}`;
     let src = get();
     if (!T || src == null) { toast('프롬프트 칸을 한 번 클릭한 뒤 눌러 주세요', 'info'); return; }
     if (!src.trim()) { toast('칸이 비어 있어요', 'info', 1400); return; }
-    const pnl = root.querySelector('.panel'), old = pnl.querySelector('.viewer.tidy');
+    if (root.querySelector('.viewer.savesheet')) { toast('저장하던 창을 먼저 닫아 주세요', 'info', 1800); return; } // 적던 폴더 · 이름이 사라지지 않게
+    const pnl = root.querySelector('.panel'), old = pnl.querySelector('.viewer.tidy:not(.cfg)');
     const wasOpen = old && UI.open ? old.__wasOpen : UI.open; // 정리 때문에 연 패널은 끝나면 다시 닫음
     if (!UI.open) togglePanel(true);
     pnl.querySelectorAll('.viewer').forEach((x) => x.remove());
@@ -6815,6 +6916,7 @@ button:hover{background:rgba(255,255,255,.15)}`;
     v.setAttribute('role', 'dialog');
     v.setAttribute('aria-label', '프롬프트 정리');
     let A = T.analyze(src), on = new Set(A.list.filter((o) => o.on).map((o) => o.id));
+    const drop = new Set(); // 반대되는 태그 중 빼기로 고른 쪽
     const show = (t) => esc(t).replace(/⟦([^⟦⟧]+)⟧/g, '$1');
     const cutHtml = (a, b) => { const keep = b.split(' '); let i = 0; return a.split(' ').map((w) => (keep[i] === w ? (i++, show(w)) : `<s>${show(w)}</s>`)).join(' '); };
     const row = (o) => `<label class="hi tdo"><div class="hi-top">${sw(o.id, on.has(o.id))}<b>${esc(o.title)}</b>${o.why ? tip(o.why) : ''}</div>${o.pairs ? `<div class="txt open">${o.pairs.map(([a, b]) => cutHtml(a, b)).join('<br>')}</div>` : ''}${o.from ? `<div class="txt open">${(o.from.some((t) => t !== o.to) ? o.from.filter((t) => t !== o.to) : o.from.slice(1)).map((t) => `<s>${show(t)}</s>`).join(', ')}${o.to ? `<span class="arr">→</span><ins>${show(o.to)}</ins>` : ''}</div>` : ''}</label>`;
@@ -6826,34 +6928,43 @@ button:hover{background:rgba(255,255,255,.15)}`;
           ${sec('그릴 수 없는 말', '듣고 바로 그릴 수 있는 말이면 두고, 느낌만 있는 말이면 빼는 게 좋아요', feel)}
           ${sec('뜻은 그대로인 정리', '글자가 달라지는 만큼 같은 시드라도 그림이 조금 달라질 수 있어요', sure)}
           ${sec('보고 고르세요', '표현이 바뀌어서 그림도 달라질 수 있어요.' + (noUndo ? '' : ' 바꾼 뒤에도 칸에서 Ctrl+Z 로 되돌릴 수 있어요'), ask)}
-          ${clash.length ? `<div class="lbl">서로 반대되는 태그 ${tip('일부러 같이 쓴 것일 수 있어서 알려만 드려요. 의도한 게 아니면 칸에서 하나를 지워 주세요')}</div><div class="list">${clash.map((n) => `<div class="hi"><div class="txt open">${n.from.map(show).join(' ↔ ')}</div></div>`).join('')}</div>` : ''}
+          ${clash.length ? `<div class="lbl">서로 반대되는 태그 ${tip('둘이 부딪쳐서 어느 쪽이 나올지 알 수 없어요. 뺄 쪽을 누르세요. 일부러 같이 쓴 거면 그대로 두세요')}</div><div class="list">${clash.map((n) => `<div class="hi clash">${n.from.map((t, k) => `<button type="button" class="btn sm${drop.has(n.ids[k]) ? ' cut' : ''}" data-drop="${n.ids[k]}"${n.lock[k] ? ' disabled' : ''} title="누르면 이쪽을 빼요">${show(t)}</button>`).join('<span class="arr">↔</span>')}</div>`).join('')}</div>` : ''}
           ${neg.length ? `<div class="lbl">없다고 쓴 말 ${tip('없다고 적어도 그 낱말 때문에 오히려 그려질 수 있어요. 네거티브 칸에 화살표 뒤의 말을 넣는 쪽이 확실한 편이에요. 알려만 드리고 바꾸지는 않아요')}</div><div class="list">${neg.map((n) => `<div class="hi"><div class="txt open">${show(n.from[0])}<span class="arr">→</span>네거티브에 <b>${show(n.word)}</b></div></div>`).join('')}</div>` : ''}
           ${A.unclosed ? '<div class="cnt">닫는 :: 가 없는 가중치가 있어요. 그 뒤의 태그까지 모두 강조돼요.</div>' : ''}
-          ${A.list.length ? '<div class="lbl">결과 <span class="grow"></span><span class="cnt" data-n></span></div><div class="card"><div class="txt open" data-pv></div></div>' : ''}</div>
-        ${A.list.length ? '<div class="vf"><button class="btn" data-v="all"></button><span class="grow"></span><button class="btn pri" data-v="ok"></button></div>' : ''}`;
+          ${A.list.length || clash.length ? '<div class="lbl">결과 <span class="grow"></span><span class="cnt" data-n></span></div><div class="card"><div class="txt open" data-pv></div></div>' : ''}</div>
+        ${A.list.length || clash.length ? '<div class="vf"><button class="btn" data-v="all"></button><span class="grow"></span><button class="btn pri" data-v="ok"></button></div>' : ''}`;
       setupDrag(pnl, 'pos', null, v.querySelector('.vh')); // 이 화면이 패널 머리를 덮으므로 여기를 잡고 옮김
       update();
     };
-    const out = () => T.apply(src, A.list.filter((o) => on.has(o.id)));
+    const out = () => T.apply(src, A.list.filter((o) => on.has(o.id)).concat(drop.size ? [{ remove: [...drop] }] : []));
     const update = () => {
       const pv = v.querySelector('[data-pv]');
       if (!pv) return;
-      const t = out(), n = on.size;
+      const t = out(), n = on.size + drop.size;
       pv.innerHTML = show(t) || '(비어 있음)';
       v.querySelector('[data-n]').textContent = `${src.length.toLocaleString()}자 → ${t.length.toLocaleString()}자`;
-      v.querySelector('[data-v="all"]').textContent = n === A.list.length ? '모두 끄기' : '모두 켜기';
+      v.querySelector('[data-v="all"]').textContent = on.size === A.list.length ? '모두 끄기' : '모두 켜기';
       const ok = v.querySelector('[data-v="ok"]');
       ok.innerHTML = `${icon('check')} ${n ? n + '개 ' : ''}적용`; ok.disabled = t === src;
     };
     const close = () => { v.remove(); removeEventListener('keydown', onKey, true); if (!wasOpen && UI.open) togglePanel(false); else if (UI.open && UI.tab === 'tidy') setTimeout(renderTidyTab, 0); };
     const onKey = (e) => {
       if (!v.isConnected) { removeEventListener('keydown', onKey, true); return; }
-      if (e.key === 'Escape' && UI.open) { e.preventDefault(); e.stopImmediatePropagation(); close(); }
+      if (e.key === 'Escape' && UI.open && !document.getElementById('nai-folio-dialog')) { e.preventDefault(); e.stopImmediatePropagation(); close(); }
     };
     const pickAll = () => { on = on.size === A.list.length ? new Set() : new Set(A.list.map((o) => o.id)); v.querySelectorAll('.tdo input').forEach((c) => { c.checked = on.has(c.dataset.k); }); update(); };
     v.addEventListener('change', (e) => { const id = e.target.dataset.k; if (!id) return; if (e.target.checked) on.add(id); else on.delete(id); update(); });
     v.addEventListener('click', (e) => {
       if (e.target.closest('.info')) { e.preventDefault(); return; } // 이유를 보려고 누른 것이 스위치를 바꾸지 않게
+      const dp = e.target.closest('[data-drop]');
+      if (dp) {
+        const id = +dp.dataset.drop, pair = [...dp.parentElement.querySelectorAll('[data-drop]')].map((x) => +x.dataset.drop), was = drop.has(id);
+        pair.forEach((x) => drop.delete(x)); // 둘 다 빠지지 않게 한쪽만
+        if (!was) drop.add(id);
+        v.querySelectorAll('[data-drop]').forEach((x) => x.classList.toggle('cut', drop.has(+x.dataset.drop)));
+        update();
+        return;
+      }
       const b = e.target.closest('[data-v]');
       if (!b) return;
       if (b.dataset.v === 'close') { close(); return; }
@@ -6861,13 +6972,13 @@ button:hover{background:rgba(255,255,255,.15)}`;
       const now = get();
       if (now == null) { toast('칸이 닫혀서 바꾸지 못했어요', 'err'); close(); return; }
       if (now !== src) { // 창을 연 사이 내용이 바뀌었으면 덮어쓰지 않고 다시 찾음
-        src = now; A = T.analyze(src); on = new Set(A.list.filter((o) => o.on).map((o) => o.id)); draw();
+        src = now; drop.clear(); A = T.analyze(src); on = new Set(A.list.filter((o) => o.on).map((o) => o.id)); draw();
         toast('그 사이 내용이 바뀌어서 다시 찾았어요', 'info'); return;
       }
-      const t = out(), n = on.size, more = A.list.some((o) => o.kind === 'sentence' && on.has(o.id)) ? T.analyze(t) : null;
+      const t = out(), n = on.size + drop.size, more = A.list.some((o) => o.kind === 'sentence' && on.has(o.id)) ? T.analyze(t) : null;
       if (more && more.list.length) { // 문장을 줄이고 나면 태그 규칙이 새로 찾는 게 있음 → 창을 닫지 않고 이어서
         if (set(t) === false) { toast('칸에 넣지 못했어요', 'err'); close(); return; }
-        src = get(); A = T.analyze(src); on = new Set(A.list.filter((o) => o.on).map((o) => o.id)); draw(); v.querySelector('.vb').scrollTop = 0;
+        src = get(); drop.clear(); A = T.analyze(src); on = new Set(A.list.filter((o) => o.on).map((o) => o.id)); draw(); v.querySelector('.vb').scrollTop = 0;
         toast('문장을 줄였어요 · 겹치는 표현을 이어서 찾았어요', 'ok'); return;
       }
       close();
@@ -7422,12 +7533,14 @@ button:hover{background:rgba(255,255,255,.15)}`;
   /* ---------- 새 기능 알림: 버전이 바뀐 뒤 처음 열면 한 번 토스트 ----------
    * 저장: chrome.storage.local 'seenVersion'. 다음 업데이트 때는 WHATS_NEW 의 버전 · 내용만 바꾸면 됨 */
   const WHATS_NEW = {
-    ver: '1.14.2',
+    ver: '1.14.4',
     sorryUntil: '1.10.13', // 이 버전보다 예전에서 올라온 사람에게만 사과문
     sorry: '사과드려요 🙇 제가 실수로 이 수정 사항을 고치지 않은 버전을 올려서 혼란을 드렸어요. 정말 죄송합니다. 이번 버전에서 바로잡았어요.',
     // 버전별 바뀐 점 — 사용자가 마지막으로 본 버전 이후 것만 모아서 보여 줌
     // 짧게: 버전마다 눈에 띄는 것만 한두 줄 (자잘한 수정은 '그 밖에 N가지'로 묶음)
     notes: [
+      ['1.14.4', ['캐릭터가 미분류에 자꾸 복제되던 문제 수정', '이미 복제된 건 미분류 옆 [복제 정리]로 한 번에 지워요']],
+      ['1.14.3', ['프롬프트 정리: 서로 반대되는 태그는 뺄 쪽을 눌러 바로 고쳐요', '정리 · 저장 · 크게 보기 창이 서로 부딪치던 문제 수정']],
       ['1.14.2', ['프롬프트 정리: 느낌만 있고 그릴 수 없는 말과 뜻 없는 꾸밈말을 먼저 찾아 빼 줘요']],
       ['1.14.1', ['프롬프트 정리: 가중치를 낮출 때 센 순서가 뒤바뀌던 문제 수정', '정리 칸: 캐릭터를 켜거나 고치면 목록이 저절로 바뀌어요']],
       ['1.14.0', ['그림 즐겨찾기: 그림 왼쪽 위 별을 눌러 모아 보기', '패널에 넣을 칸 고르기: 탭 줄 끝 + 버튼 (새 칸: 정리 · 자주 쓴 태그)']],
