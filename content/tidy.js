@@ -528,14 +528,15 @@
     const notes = [];
     for (let sg = 0; sg < P.segs; sg++) {
       const removed = new Set(out.flatMap((o) => o.remove)), S = P.items.filter((it) => it.seg === sg && it.w > 0 && !removed.has(it.i));
-      for (const [a, b] of CLASH) { const x = S.find((it) => a.test(it.key)), y = S.find((it) => b.test(it.key)); if (x && y && x !== y) notes.push({ from: [x.text, y.text] }); }
+      for (const [a, b] of CLASH) { const x = S.find((it) => a.test(it.key)), y = S.find((it) => b.test(it.key)); if (x && y && x !== y) notes.push({ from: [x.text, y.text], ids: [x.i, y.i], lock: [x.lock, y.lock] }); }
       for (const it of S) { const m = it.key.match(/\b(?:no visible|absence of|devoid of|without any|lack of) ([a-z -]{3,30})$/); if (m && !it.lock) notes.push({ kind: 'neg', from: [it.text], word: m[1].trim() }); }
-      for (const it of S) { const m = it.key.match(/^no (.+)$/), y = m && S.find((o) => o.key === m[1]); if (y) notes.push({ from: [it.text, y.text] }); }
+      for (const it of S) { const m = it.key.match(/^no (.+)$/), y = m && S.find((o) => o.key === m[1]); if (y) notes.push({ from: [it.text, y.text], ids: [it.i, y.i], lock: [it.lock, y.lock] }); }
     }
     return { list: out, notes, unclosed: P.unclosed, groups: P.groups.length, strong: strong.length, chars: P.src.length };
   }
 
   /* ---------- 고른 제안만 적용 ---------- */
+  // picked 말고 조각 번호로 바로 뺄 것: { remove: [번호] } 만 있어도 됨 (반대되는 태그에서 고른 쪽)
   function apply(src, picked) {
     const P = parse(src), MARK = '\u0001';
     const rm = new Set(), rep = {}, wt = {};
@@ -543,7 +544,7 @@
     const ed = [];
     for (const o of picked) {
       o.remove.forEach((i) => rm.add(i));
-      Object.assign(rep, o.replace); Object.assign(wt, o.weight);
+      Object.assign(rep, o.replace || {}); Object.assign(wt, o.weight || {});
       if (o.span) { const [a, b, t] = o.span, m = P.src.slice(b).match(/^[ \t]*/)[0].length; ed.push([a, b + m, t ? t + (/^[ \t]*\S/.test(P.src.slice(b).split('\n')[0]) ? ', ' : P.src.slice(b).trim() ? ',' : '') : MARK]); }
       if (o.stray) stray = true;
       if (o.glued) for (const i of P.glued) ed.push([i, i, ' ']);
